@@ -87,6 +87,92 @@ body {
     font-size: 9px;
 }
 
+.aurora-webcams-map {
+    height: min(62vh, 520px);
+    min-height: 340px;
+    background: #0f172a;
+}
+
+.aurora-webcams-map .leaflet-control-attribution {
+    font-size: 9px;
+}
+
+.webcam-map-legend-dot {
+    width: 0.65rem;
+    height: 0.65rem;
+    border: 2px solid rgba(255, 255, 255, 0.9);
+    border-radius: 50%;
+}
+
+.webcam-map-legend-dot--live {
+    background: #06b6d4;
+}
+
+.webcam-map-legend-dot--road {
+    background: #f59e0b;
+}
+
+.webcam-map-cluster-wrap {
+    background: transparent;
+    border: 0;
+}
+
+.webcam-map-cluster {
+    display: grid;
+    width: 36px;
+    height: 36px;
+    place-items: center;
+    border: 2px solid rgba(255, 255, 255, 0.95);
+    border-radius: 50%;
+    background: #164e63;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.55);
+}
+
+.aurora-webcam-map-marker-wrap {
+    background: transparent;
+    border: 0;
+}
+
+.aurora-webcam-map-marker {
+    display: grid;
+    width: 30px;
+    height: 30px;
+    place-items: center;
+    border: 2px solid rgba(255, 255, 255, 0.95);
+    border-radius: 50% 50% 50% 0;
+    color: #fff;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.55);
+    transform: rotate(-45deg);
+    transition: scale 150ms ease, box-shadow 150ms ease;
+}
+
+.aurora-webcam-map-marker svg {
+    width: 15px;
+    height: 15px;
+    transform: rotate(45deg);
+}
+
+.aurora-webcam-map-marker--live {
+    background: #0891b2;
+}
+
+.aurora-webcam-map-marker--road {
+    background: #d97706;
+}
+
+.aurora-webcam-map-marker.is-selected {
+    scale: 1.2;
+    box-shadow: 0 0 0 5px rgba(34, 211, 238, 0.25), 0 3px 12px rgba(0, 0, 0, 0.55);
+}
+
+.aurora-webcam-map-popup {
+    color: #0f172a;
+    font: 600 12px/1.4 Inter, sans-serif;
+}
+
 .aurora-webcam-frame {
     width: 100%;
     aspect-ratio: 16 / 9;
