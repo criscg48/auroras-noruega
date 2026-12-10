@@ -57,13 +57,12 @@ const AURORA_LIVE_WEBCAMS = [
     },
     {
         id: 'lofoten',
-        name: 'Lofoten',
+        name: 'Lofoten · Snowboard og Alpinsenter',
         channel: 'Norway Live · Canal 2',
         videoId: 'UJmcvisHsfQ',
-        coordinates: [68.15, 13.6],
-        locationNote: 'Ubicación aproximada en Lofoten',
+        coordinates: [68.246529, 14.511197],
         liveUrl: 'https://www.youtube.com/watch?v=UJmcvisHsfQ',
-        description: 'Emisión en directo desde las islas Lofoten.'
+        description: 'Emisión en directo desde Lofoten Snowboard og Alpinsenter.'
     },
     {
         id: 'narvik',
@@ -74,6 +73,37 @@ const AURORA_LIVE_WEBCAMS = [
         liveUrl: 'https://www.youtube.com/watch?v=XnIafbSvsA0',
         description: 'Cámara elevada en Narvik, al este de Lofoten.'
     },
+];
+
+const SKYLINE_WEBCAMS = [
+    {
+        id: 'tromso-skyline',
+        name: 'Tromsø · SkylineWebcams',
+        description: 'Vista panorámica de Tromsø en Noruega.',
+        coordinates: [69.6492, 18.9553],
+        url: 'https://www.skylinewebcams.com/es/webcam/norge/northern-norway/tromso/tromso.html'
+    },
+    {
+        id: 'lofoten-reinefjord',
+        name: 'Reinefjord · Lofoten',
+        description: 'Vista del Reinefjord desde Eliassen Rorbuer, en Hamnøy.',
+        coordinates: [67.947528, 13.131517],
+        url: 'https://www.skylinewebcams.com/en/webcam/norge/nordland/lofoten/reine.html'
+    },
+    {
+        id: 'lofoten-hamnoy',
+        name: 'Hamnøy · Lofoten',
+        description: 'Panorámica de Hamnøy y el Reinefjord desde Eliassen Rorbuer.',
+        coordinates: [67.947528, 13.131517],
+        url: 'https://www.skylinewebcams.com/en/webcam/norge/nordland/lofoten/hamnoy.html'
+    },
+    {
+        id: 'lofoten-sorvagen',
+        name: 'Sørvågen · Lofoten',
+        description: 'Vista del pueblo y los paisajes de Sørvågen.',
+        coordinates: [67.889634, 13.016371],
+        url: 'https://www.skylinewebcams.com/en/webcam/norge/nordland/lofoten/sorvagen.html'
+    }
 ];
 
 const LOFOTEN_ROAD_WEBCAMS = [
@@ -155,7 +185,11 @@ function selectAuroraWebcam(id, scrollToPlayer = false) {
 }
 
 function createWebcamMapMarkerIcon(type, webcamId = '', selected = false) {
-    const markerClass = type === 'road' ? 'aurora-webcam-map-marker--road' : 'aurora-webcam-map-marker--live';
+    const markerClass = {
+        road: 'aurora-webcam-map-marker--road',
+        skyline: 'aurora-webcam-map-marker--skyline',
+        live: 'aurora-webcam-map-marker--live'
+    }[type];
     const selectedClass = selected ? ' is-selected' : '';
     const markerData = webcamId ? ` data-webcam-marker-id="${webcamId}"` : '';
     return L.divIcon({
@@ -209,6 +243,22 @@ function renderWebcamsMap() {
         }
         markerGroup.addLayer(marker);
         bounds.push(webcam.coordinates);
+    });
+
+    SKYLINE_WEBCAMS.forEach(camera => {
+        const marker = L.marker(camera.coordinates, {
+            title: camera.name,
+            alt: `Abrir directo en SkylineWebcams: ${camera.name}`,
+            icon: createWebcamMapMarkerIcon('skyline'),
+            keyboard: true
+        });
+        marker.bindTooltip(camera.name);
+        marker.on('click', () => {
+            window.open(camera.url, '_blank', 'noopener,noreferrer');
+            status.textContent = `Abriendo ${camera.name} en SkylineWebcams.`;
+        });
+        markerGroup.addLayer(marker);
+        bounds.push(camera.coordinates);
     });
 
     LOFOTEN_ROAD_WEBCAMS.forEach(camera => {
@@ -265,10 +315,28 @@ function renderLofotenRoadWebcams() {
     `).join('');
 }
 
+function renderSkylineWebcams() {
+    const grid = document.getElementById('skylineWebcamList');
+    grid.innerHTML = SKYLINE_WEBCAMS.map(camera => `
+        <article class="rounded-2xl p-4 bg-slate-900/70 border border-white/10 flex flex-col justify-between gap-3">
+            <div>
+                <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/25">Directo · SkylineWebcams</span>
+                <h3 class="text-sm font-bold text-white mt-2">${camera.name}</h3>
+                <p class="text-xs text-slate-300 mt-2">${camera.description}</p>
+            </div>
+            <a href="${camera.url}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-violet-300 border border-white/10 text-xs font-semibold transition">
+                <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                <span>Ver directo</span>
+            </a>
+        </article>
+    `).join('');
+}
+
 window.addEventListener('DOMContentLoaded', () => {
     lucide.createIcons();
     renderWebcamsMap();
     renderAuroraWebcamList();
+    renderSkylineWebcams();
     renderLofotenRoadWebcams();
     lucide.createIcons();
 });

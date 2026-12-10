@@ -56,11 +56,12 @@
                         <h2 class="text-sm font-semibold text-slate-200">Mapa de cámaras</h2>
                         <div class="flex flex-wrap gap-3 text-[11px] text-slate-400" aria-label="Leyenda del mapa">
                             <span class="inline-flex items-center gap-1.5"><span class="webcam-map-legend-dot webcam-map-legend-dot--live"></span>Directo</span>
+                            <span class="inline-flex items-center gap-1.5"><span class="webcam-map-legend-dot webcam-map-legend-dot--skyline"></span>SkylineWebcams</span>
                             <span class="inline-flex items-center gap-1.5"><span class="webcam-map-legend-dot webcam-map-legend-dot--road"></span>Cámara de carretera</span>
                         </div>
                     </div>
                     <div id="webcamsMap" class="aurora-webcams-map rounded-2xl overflow-hidden border border-white/10" role="application" aria-label="Mapa interactivo con cámaras de Tromsø, Harstad y Lofoten"></div>
-                    <p id="webcamsMapStatus" class="text-[11px] text-slate-500 mt-2" role="status" aria-live="polite">Pulsa un grupo para ampliarlo y después el marcador de una cámara para abrir el directo.</p>
+                    <p id="webcamsMapStatus" class="text-[11px] text-slate-500 mt-2" role="status" aria-live="polite">Amplía los grupos y toca una cámara: las azules abren en el reproductor, las moradas en SkylineWebcams y las amarillas muestran el enlace oficial.</p>
                 </div>
                 <div id="auroraWebcamPlayer" class="lg:col-span-2 min-w-0 scroll-mt-24">
                     <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-3">
@@ -88,6 +89,14 @@
                 <div id="auroraWebcamList" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2" role="group" aria-label="Seleccionar webcam"></div>
             </div>
             <p id="auroraWebcamStatus" class="sr-only" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="glass-card rounded-3xl p-6">
+            <div class="mb-4">
+                <h2 class="text-lg font-bold text-white">SkylineWebcams · Tromsø y Lofoten</h2>
+                <p class="text-xs sm:text-sm text-slate-400 mt-1">Directos de Tromsø, Reinefjord, Hamnøy y Sørvågen. Se abren en SkylineWebcams.</p>
+            </div>
+            <div id="skylineWebcamList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
         </section>
 
         <section class="glass-card rounded-3xl p-6">

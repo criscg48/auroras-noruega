@@ -108,6 +108,10 @@ body {
     background: #06b6d4;
 }
 
+.webcam-map-legend-dot--skyline {
+    background: #8b5cf6;
+}
+
 .webcam-map-legend-dot--road {
     background: #f59e0b;
 }
@@ -157,6 +161,10 @@ body {
 
 .aurora-webcam-map-marker--live {
     background: #0891b2;
+}
+
+.aurora-webcam-map-marker--skyline {
+    background: #7c3aed;
 }
 
 .aurora-webcam-map-marker--road {
