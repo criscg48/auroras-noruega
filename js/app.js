@@ -3,6 +3,7 @@
 // ==========================================
 const ARCTIC_SPOTS = [
     { id: 'tromso', name: 'Tromsø', region: 'Troms', lat: 69.6492, lon: 18.9553, tip: 'Capital del Ártico. Si hay nubes en la costa, prueba hacia Skibotn (interior).' },
+    { id: 'harstad', name: 'Harstad', region: 'Troms · Harstad', lat: 68.7983, lon: 16.5410, tip: 'Ciudad costera entre Tromsø y Lofoten; comprueba el cielo hacia Grytøya y Vågsfjorden.' },
     { id: 'svolvaer', name: 'Svolvær', region: 'Lofoten Este', lat: 68.2342, lon: 14.5683, tip: 'Buen acceso hacia Austnesfjorden o hacia el norte en Gimsøya.' },
     { id: 'henningsvaer', name: 'Henningsvær', region: 'Lofoten Centro', lat: 68.1525, lon: 14.2055, tip: 'Horizonte sur y oeste muy despejado sobre el Vestfjorden.' },
     { id: 'leknes', name: 'Leknes / Uttakleiv', region: 'Lofoten Centro-Oeste', lat: 68.1475, lon: 13.6115, tip: 'Playas de Uttakleiv y Haukland orientadas al norte magnético.' },
@@ -106,50 +107,6 @@ const DARK_SKY_SPOTS = [
         microclimate: 'Abrigo de picos del Vestfjorden',
         parking: 'Apartadero seguro junto al puente de Hamnøy (precaución tráfico E10).',
         driveFactor: 1.35
-    }
-];
-
-// Lofoten Road & Fjord Webcams Hub (Statens vegvesen)
-const ARCTIC_WEBCAMS = [
-    {
-        id: 'cam-svolvaer',
-        title: 'Svolvær / Austnesfjorden (E10)',
-        road: 'E10 · Entrada Este Lofoten',
-        spotId: 'svolvaer',
-        lat: 68.268,
-        lon: 14.654,
-        url: 'https://www.vegvesen.no/trafikk/hvaskjer?layers=ctv_hlk&lat=68.268&lng=14.654&zoom=11',
-        skyHint: 'Visibilidad del corredor este hacia Raftsundet.'
-    },
-    {
-        id: 'cam-gimsoy',
-        title: 'Puente de Gimsøystraumen (E10)',
-        road: 'E10 · Horizonte Norte Lofoten',
-        spotId: 'gimsoy',
-        lat: 68.263,
-        lon: 14.256,
-        url: 'https://www.vegvesen.no/trafikk/hvaskjer?layers=ctv_hlk&lat=68.263&lng=14.256&zoom=11',
-        skyHint: 'Uno de los mejores puntos para ver estrellas en el horizonte norte.'
-    },
-    {
-        id: 'cam-leknes',
-        title: 'Nappstraumen / Leknes (E10)',
-        road: 'E10 · Centro de Lofoten',
-        spotId: 'leknes',
-        lat: 68.133,
-        lon: 13.532,
-        url: 'https://www.vegvesen.no/trafikk/hvaskjer?layers=ctv_hlk&lat=68.133&lng=13.532&zoom=11',
-        skyHint: 'Estado de la calzada y nubes bajas en Vestvågøy.'
-    },
-    {
-        id: 'cam-reine',
-        title: 'Reine / Å i Lofoten (E10)',
-        road: 'E10 · Extremo Oeste Moskenes',
-        spotId: 'reine',
-        lat: 67.932,
-        lon: 13.089,
-        url: 'https://www.vegvesen.no/trafikk/hvaskjer?layers=ctv_hlk&lat=67.932&lng=13.089&zoom=11',
-        skyHint: 'Controla si las nubes quedan atrapadas en los picos de Reinebringen.'
     }
 ];
 
@@ -973,7 +930,6 @@ function renderDashboard() {
     renderMicroclimateRadar(startIndex, activeKp, activeBz);
     renderForecastSvgChart(primaryList, spotWeather.ecmwf, startIndex);
     renderHourlyTimeline(primaryList, spotWeather.ecmwf, startIndex);
-    renderWebcamsHub();
     renderAuroraForecastMap();
 }
 
@@ -1221,7 +1177,9 @@ function renderSmartSpotRecommender(activeSpot) {
     }
 
     // Determine current zone ('tromso' vs 'lofoten') based on latitude
-    const originZone = origin.lat >= 68.9 ? 'tromso' : 'lofoten';
+    const originZone = activeSpot.id === 'harstad'
+        ? 'harstad'
+        : (origin.lat >= 68.9 ? 'tromso' : 'lofoten');
 
     const evaluatedSpots = DARK_SKY_SPOTS.map(ds => {
         const distKm = Math.round(haversineKm(origin.lat, origin.lon, ds.lat, ds.lon) * ds.driveFactor);
@@ -1740,24 +1698,8 @@ function getForecastMapColor(value, mode) {
 
 function setAuroraForecastMapMode(mode) {
     auroraForecastMapMode = mode;
-    const auroraTab = document.getElementById('auroraForecastMapAuroraTab');
-    const cloudTab = document.getElementById('auroraForecastMapCloudTab');
     const isAuroraMode = mode === 'aurora';
-
-    auroraTab.setAttribute('aria-selected', String(isAuroraMode));
-    auroraTab.tabIndex = isAuroraMode ? 0 : -1;
-    auroraTab.className = `rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-        isAuroraMode
-            ? 'bg-purple-500/20 text-purple-200 border-purple-400/40'
-            : 'bg-white/5 text-slate-400 border-white/10 hover:text-white'
-    }`;
-    cloudTab.setAttribute('aria-selected', String(!isAuroraMode));
-    cloudTab.tabIndex = isAuroraMode ? -1 : 0;
-    cloudTab.className = `rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-        !isAuroraMode
-            ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/40'
-            : 'bg-white/5 text-slate-400 border-white/10 hover:text-white'
-    }`;
+    const activeMapTab = isAuroraMode ? 'auroraForecastMapAuroraTab' : 'auroraForecastMapCloudTab';
 
     const legendTitle = document.getElementById('auroraForecastMapLegendTitle');
     const legendMin = document.getElementById('auroraForecastMapLegendMin');
@@ -1782,10 +1724,33 @@ function setAuroraForecastMapMode(mode) {
     map.setAttribute('aria-label', isAuroraMode
         ? 'Mapa interactivo de probabilidad de auroras entre Tromsø y Lofoten'
         : 'Mapa interactivo de nubosidad baja entre Tromsø y Lofoten');
+    document.getElementById('auroraForecastMapLayersPanel').setAttribute('aria-labelledby', activeMapTab);
 
     if (auroraForecastMapBaseDate) {
         updateAuroraForecastMap(Number(document.getElementById('auroraForecastMapHour').value));
     }
+}
+
+function setAuroraForecastTab(mode) {
+    const tabDefinitions = [
+        { id: 'auroraForecastMapAuroraTab', mode: 'aurora', active: 'bg-purple-500/20 text-purple-200 border-purple-400/40' },
+        { id: 'auroraForecastMapCloudTab', mode: 'clouds', active: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/40' }
+    ];
+    const activeTab = tabDefinitions.find(tab => tab.mode === mode);
+    if (!activeTab) throw new Error(`Unknown aurora forecast tab: ${mode}`);
+    auroraForecastMapMode = mode;
+
+    tabDefinitions.forEach(tab => {
+        const element = document.getElementById(tab.id);
+        const selected = tab.mode === mode;
+        element.setAttribute('aria-selected', String(selected));
+        element.tabIndex = selected ? 0 : -1;
+        element.className = `rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+            selected ? tab.active : 'bg-white/5 text-slate-400 border-white/10 hover:text-white'
+        }`;
+    });
+
+    setAuroraForecastMapMode(mode);
 }
 
 function initializeAuroraForecastMap() {
@@ -1834,24 +1799,26 @@ function initializeAuroraForecastMap() {
 }
 
 function renderAuroraForecastMap() {
-    if (!initializeAuroraForecastMap()) return;
-
     const slider = document.getElementById('auroraForecastMapHour');
-    const auroraTab = document.getElementById('auroraForecastMapAuroraTab');
-    const cloudTab = document.getElementById('auroraForecastMapCloudTab');
+    const tabs = [
+        document.getElementById('auroraForecastMapAuroraTab'),
+        document.getElementById('auroraForecastMapCloudTab')
+    ];
     slider.oninput = () => updateAuroraForecastMap(Number(slider.value));
-    auroraTab.onclick = () => setAuroraForecastMapMode('aurora');
-    cloudTab.onclick = () => setAuroraForecastMapMode('clouds');
-    [auroraTab, cloudTab].forEach((tab, index, tabs) => {
+    tabs.forEach((tab, index) => {
+        tab.onclick = () => setAuroraForecastTab(tab.dataset.mapMode);
         tab.onkeydown = event => {
             if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
             event.preventDefault();
-            const nextTab = tabs[index === 0 ? 1 : 0];
+            const direction = event.key === 'ArrowRight' ? 1 : -1;
+            const nextIndex = (index + direction + tabs.length) % tabs.length;
+            const nextTab = tabs[nextIndex];
             nextTab.focus();
-            setAuroraForecastMapMode(nextTab.dataset.mapMode);
+            setAuroraForecastTab(nextTab.dataset.mapMode);
         };
     });
-    setAuroraForecastMapMode(auroraForecastMapMode);
+    setAuroraForecastTab(auroraForecastMapMode);
+    if (!initializeAuroraForecastMap()) return;
 
     const referenceSeries = ARCTIC_SPOTS
         .map(spot => getForecastMapWeatherSeries(state.weatherData[spot.id]))
@@ -1933,31 +1900,6 @@ function updateAuroraForecastMap(hourOffset) {
         ? `Se muestran nubes bajas de ${provider}, las que más bloquean la aurora; los marcadores detallan también nubes medias y altas. Interpolación orientativa entre ${observations.length} puntos.`
         : `Nubosidad: ${provider} · Actividad: Kp NOAA. Bz y velocidad del viento solar actuales solo se ponderan durante las primeras 3 h; el mapa interpola entre ${observations.length} puntos y es orientativo.`;
     status.textContent = `${timeText}. ${isCloudMode ? 'Nubosidad baja.' : 'Probabilidad auroral.'} ${summary.textContent}.`;
-}
-
-function renderWebcamsHub() {
-    const grid = document.getElementById('webcamsHubGrid');
-    grid.innerHTML = ARCTIC_WEBCAMS.map(cam => {
-        const wObj = state.weatherData[cam.spotId] || state.weatherData['tromso'];
-        const nowW = wObj ? wObj.met[0] : { cloudLow: 30 };
-        return `
-            <div class="rounded-2xl p-4 bg-slate-900/70 border border-white/10 flex flex-col justify-between gap-3">
-                <div>
-                    <div class="flex items-center justify-between gap-2 mb-1">
-                        <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/25">Cámara oficial · Vegvesen</span>
-                        <span class="text-[11px] font-mono text-slate-400">Nubes MET: ${nowW.cloudLow}%</span>
-                    </div>
-                    <h4 class="text-sm font-bold text-white mt-1">${cam.title}</h4>
-                    <p class="text-[11px] text-slate-400">${cam.road}</p>
-                    <p class="text-xs text-slate-300 mt-2">${cam.skyHint}</p>
-                </div>
-                <a href="${cam.url}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-white/10 text-xs font-semibold transition">
-                    <i data-lucide="camera" class="w-3.5 h-3.5"></i>
-                    <span>Ver cámaras cercanas</span>
-                </a>
-            </div>
-        `;
-    }).join('');
 }
 
 // ==========================================

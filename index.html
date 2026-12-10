@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Aurora Live | Tromsø & Islas Lofoten</title>
+    <title>Aurora Live | Tromsø, Harstad y Lofoten</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Google Fonts: Inter & JetBrains Mono -->
@@ -73,6 +73,17 @@
                 <!-- Populated by JS -->
             </div>
         </div>
+
+        <nav class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 border-t border-white/5 flex gap-2" aria-label="Secciones principales">
+            <div class="flex gap-2">
+                <a class="rounded-lg border px-3 py-1.5 text-xs font-semibold transition bg-emerald-500/20 text-emerald-200 border-emerald-400/40" href="index.html" aria-current="page">
+                    Pronóstico
+                </a>
+                <a class="rounded-lg border px-3 py-1.5 text-xs font-semibold transition bg-white/5 text-slate-400 border-white/10 hover:text-white" href="webcams.html">
+                    Webcams
+                </a>
+            </div>
+        </nav>
     </header>
 
     <!-- Custom Coordinates Modal / Drawer (Hidden by default) -->
@@ -505,63 +516,43 @@
                 </div>
             </div>
 
-            <div class="mb-3">
-                <div class="flex items-center justify-between gap-3 mb-1">
-                    <label for="auroraForecastMapHour" class="text-xs font-semibold text-slate-300">Hora del pronóstico</label>
-                    <span id="auroraForecastMapTime" class="text-xs font-mono text-emerald-300">Preparando...</span>
-                </div>
-                <input id="auroraForecastMapHour" type="range" min="0" max="18" step="1" value="0" class="w-full accent-purple-400 cursor-pointer" aria-label="Seleccionar hora del pronóstico de auroras">
-                <div class="flex justify-between text-[10px] text-slate-500">
-                    <span>Próxima hora</span>
-                    <span>+18 h</span>
-                </div>
-            </div>
-
-            <div class="flex gap-2 mb-3" role="tablist" aria-label="Capa del mapa">
-                <button id="auroraForecastMapAuroraTab" class="rounded-lg border px-3 py-1.5 text-xs font-semibold transition" type="button" role="tab" aria-selected="true" aria-controls="auroraForecastMap" data-map-mode="aurora">
+            <div class="flex flex-wrap gap-2 mb-3" role="tablist" aria-label="Capa del mapa">
+                <button id="auroraForecastMapAuroraTab" class="rounded-lg border px-3 py-1.5 text-xs font-semibold transition" type="button" role="tab" aria-selected="true" aria-controls="auroraForecastMapLayersPanel" data-map-mode="aurora">
                     Probabilidad de auroras
                 </button>
-                <button id="auroraForecastMapCloudTab" class="rounded-lg border px-3 py-1.5 text-xs font-semibold transition" type="button" role="tab" aria-selected="false" aria-controls="auroraForecastMap" data-map-mode="clouds">
+                <button id="auroraForecastMapCloudTab" class="rounded-lg border px-3 py-1.5 text-xs font-semibold transition" type="button" role="tab" aria-selected="false" aria-controls="auroraForecastMapLayersPanel" data-map-mode="clouds">
                     Nubosidad
                 </button>
             </div>
 
-            <div id="auroraForecastMap" class="aurora-forecast-map rounded-2xl overflow-hidden border border-white/10" role="tabpanel" aria-label="Mapa interactivo de probabilidad de auroras entre Tromsø y Lofoten"></div>
-
-            <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-[11px] text-slate-300">
-                <span id="auroraForecastMapLegendTitle" class="font-semibold text-slate-400">Probabilidad estimada</span>
-                <span id="auroraForecastMapLegendMin">0%</span>
-                <span id="auroraForecastMapLegendGradient" class="aurora-map-legend-gradient h-2.5 w-36 rounded-full" aria-hidden="true"></span>
-                <span id="auroraForecastMapLegendMax">100%</span>
-                <span id="auroraForecastMapLegendHint" class="text-slate-500">Más intenso = más probabilidad</span>
-            </div>
-            <p id="auroraForecastMapNote" class="text-[11px] text-slate-500 mt-3">
-                Estimación interpolada entre puntos de pronóstico; no es una observación en tiempo real de auroras.
-            </p>
-            <p id="auroraForecastMapStatus" class="sr-only" role="status" aria-live="polite"></p>
-        </section>
-
-        <!-- LOFOTEN ROAD & FJORD WEBCAMS (STATENS VEGVESEN) -->
-        <section class="glass-card rounded-3xl p-6">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
-                <div>
-                    <div class="flex items-center gap-2">
-                        <i data-lucide="video" class="w-5 h-5 text-cyan-400"></i>
-                        <h3 class="text-lg font-bold text-white">Webcams de carreteras y fiordos de Lofoten</h3>
+            <div id="auroraForecastMapLayersPanel" role="tabpanel" aria-labelledby="auroraForecastMapAuroraTab">
+                <div class="mb-3">
+                    <div class="flex items-center justify-between gap-3 mb-1">
+                        <label for="auroraForecastMapHour" class="text-xs font-semibold text-slate-300">Hora del pronóstico</label>
+                        <span id="auroraForecastMapTime" class="text-xs font-mono text-emerald-300">Preparando...</span>
                     </div>
-                    <p class="text-xs sm:text-sm text-slate-400 mt-0.5">
-                        Antes de conducir por Lofoten, comprueba las cámaras oficiales de la E10, sus fiordos y las islas cercanas.
-                    </p>
+                    <input id="auroraForecastMapHour" type="range" min="0" max="18" step="1" value="0" class="w-full accent-purple-400 cursor-pointer" aria-label="Seleccionar hora del pronóstico de auroras">
+                    <div class="flex justify-between text-[10px] text-slate-500">
+                        <span>Próxima hora</span>
+                        <span>+18 h</span>
+                    </div>
                 </div>
-                <a href="https://www.vegvesen.no/trafikk/hvaskjer?layers=ctv_hlk&lat=68.15&lng=13.6&zoom=8" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-xs font-semibold text-cyan-300 flex items-center gap-2 shrink-0 transition">
-                    <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
-                    <span>Abrir mapa oficial de cámaras</span>
-                </a>
+
+                <div id="auroraForecastMap" class="aurora-forecast-map rounded-2xl overflow-hidden border border-white/10" role="application" aria-label="Mapa interactivo de probabilidad de auroras entre Tromsø y Lofoten"></div>
+
+                <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-[11px] text-slate-300">
+                    <span id="auroraForecastMapLegendTitle" class="font-semibold text-slate-400">Probabilidad estimada</span>
+                    <span id="auroraForecastMapLegendMin">0%</span>
+                    <span id="auroraForecastMapLegendGradient" class="aurora-map-legend-gradient h-2.5 w-36 rounded-full" aria-hidden="true"></span>
+                    <span id="auroraForecastMapLegendMax">100%</span>
+                    <span id="auroraForecastMapLegendHint" class="text-slate-500">Más intenso = más probabilidad</span>
+                </div>
+                <p id="auroraForecastMapNote" class="text-[11px] text-slate-500 mt-3">
+                    Estimación interpolada entre puntos de pronóstico; no es una observación en tiempo real de auroras.
+                </p>
             </div>
 
-            <div id="webcamsHubGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                <!-- Populated dynamically by JS -->
-            </div>
+            <p id="auroraForecastMapStatus" class="sr-only" role="status" aria-live="polite"></p>
         </section>
 
         <!-- SECTION 4: LIVE NOAA OVATION OVAL & ARCTIC FIELD GUIDE -->
