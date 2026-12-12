@@ -1,4 +1,4 @@
-import { ROAD_THRESHOLDS } from '../config.js';
+import { DARK_SPOT_THRESHOLDS, ROAD_THRESHOLDS } from '../config.js';
 import { matchVegvesenAdvisories, distanceToPolylineKm } from './weather-core.js';
 
 const haversineKm = (lat1, lon1, lat2, lon2) => {
@@ -27,6 +27,49 @@ const ARCTIC_ROAD_NETWORK = {
         ['leknes','haukland'],['leknes','flakstad'],['flakstad','reine'],['reine','hamnøy']
     ]
 };
+
+/** Return the first active night in the upcoming forecast, stopping at dawn. */
+function selectNightWindow(weatherList, now = Date.now(), maxHours = DARK_SPOT_THRESHOLDS.forecastHours, darknessFactorMin = DARK_SPOT_THRESHOLDS.darknessFactorMin) {
+    if (!Array.isArray(weatherList) || !weatherList.length) return [];
+    const startIndex = weatherList.findIndex(item => item?.dateObj instanceof Date && item.dateObj.getTime() >= now - 30 * 60_000);
+    const from = startIndex < 0 ? 0 : startIndex;
+    const entries = weatherList.slice(from, from + maxHours);
+    const firstDarkIndex = entries.findIndex(item => (item?.solar?.darknessFactor ?? 0) >= darknessFactorMin);
+    if (firstDarkIndex < 0) return [];
+
+    const night = [];
+    for (let index = firstDarkIndex; index < entries.length; index++) {
+        const item = entries[index];
+        if ((item?.solar?.darknessFactor ?? 0) < darknessFactorMin) break;
+        night.push(item);
+    }
+    return night;
+}
+
+/** Conservative delay estimates for active convoy, ice, wind and general warnings. */
+function estimateVegvesenDelayMinutes(roadStates = [], advisoryTexts = []) {
+    const states = new Set(roadStates);
+    const text = advisoryTexts.join(' ');
+    let minutes = 0;
+    if (states.has('Convoy') || /convoy|kolonne|kolonnekjøring/i.test(text)) minutes += 30;
+    if (states.has('Hielo') || /ice|icy|slippery|glatt|is på/i.test(text)) minutes += 15;
+    if (states.has('Viento') || /wind|vind|kastevind/i.test(text)) minutes += 15;
+    if (states.has('Precaución') && minutes === 0) minutes += 10;
+    return Math.min(60, minutes);
+}
+
+/** Add a modest winter-weather allowance when forecast conditions can slow a road trip. */
+function estimateWeatherDelayMinutes(weather = {}) {
+    const precipitation = Number(weather.precip) || 0;
+    const windSpeed = Number(weather.windSpeed) || 0;
+    if (precipitation >= 2 || windSpeed >= 20) return 20;
+    if (precipitation >= 0.5 || windSpeed >= 12) return 10;
+    return 0;
+}
+
+function routeEfficiencyScore(improvementPoints, driveMinutes, timePenaltyPerMinute = DARK_SPOT_THRESHOLDS.timePenaltyPerMinute) {
+    return Number(improvementPoints) - Number(driveMinutes) * timePenaltyPerMinute;
+}
 function buildEstimatedRoadRoute(origin, destination, extraWaypoints = []) {
     if (extraWaypoints.length >= 2) return [origin, ...extraWaypoints, destination];
     const nodes = ARCTIC_ROAD_NETWORK.nodes;
@@ -69,7 +112,7 @@ function evaluateVegvesenRouteAdvisories(advisories, origin, destination, routeW
         .map(item => item.tunnelName || item.corridor || 'Túnel');
     const statusLabels = [...new Set(relevant.map(item => item.roadState).filter(Boolean))];
     return {
-        extraMinutes: 0,
+        extraMinutes: estimateVegvesenDelayMinutes(statusLabels, relevant.map(item => item.rawNo || item.esText || item.text || '')),
         blocked: blockedItems.length > 0,
         closedTunnels,
         available,
@@ -83,4 +126,8 @@ function evaluateVegvesenRouteAdvisories(advisories, origin, destination, routeW
 }
 
 
-export { buildEstimatedRoadRoute, evaluateVegvesenRouteAdvisories };
+export {
+    buildEstimatedRoadRoute, evaluateVegvesenRouteAdvisories,
+    selectNightWindow, estimateVegvesenDelayMinutes,
+    estimateWeatherDelayMinutes, routeEfficiencyScore
+};

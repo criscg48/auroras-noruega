@@ -1,4 +1,4 @@
-import { ARCTIC_SPOTS, DARK_SKY_SPOTS } from '../config.js';
+import { ARCTIC_SPOTS, DARK_SKY_SPOTS, CACHE_TTL, DARK_SPOT_THRESHOLDS } from '../config.js';
 import * as BorealWeatherCore from '../engine/weather-core.js';
 import { createForecastChartRenderer } from './forecast-chart.js';
 import { createAuroraForecastMap } from './forecast-map.js';
@@ -6,6 +6,7 @@ import { createApiCache } from '../services/api-cache.js';
 import { fetchNoaaSpaceWeather as loadNoaa } from '../services/noaa-service.js';
 import { fetchMetNorwaySeries, fetchOpenMeteoSeries } from '../services/weather-service.js';
 import { fetchVegvesenAdvisories } from '../services/vegvesen-service.js';
+import { fetchDarkSkyRouteTable } from '../services/route-service.js';
 import * as BorealRoadEngine from '../engine/road-engine.js';
 
 // ==========================================
@@ -115,6 +116,34 @@ function useDeviceGps() {
 // ==========================================
 
 const { fetchJson: fetchJsonWithCache } = createApiCache();
+const osrmRoutesByOrigin = new Map();
+const osrmRequestsInFlight = new Set();
+
+function makeRouteOriginKey(origin) {
+    return `${Number(origin.lat).toFixed(2)},${Number(origin.lon).toFixed(2)}`;
+}
+
+function requestDarkSkyRoutes(origin) {
+    const originKey = makeRouteOriginKey(origin);
+    const cached = osrmRoutesByOrigin.get(originKey);
+    if (cached && Date.now() - cached.savedAt < CACHE_TTL.osrm) return cached;
+    if (!osrmRequestsInFlight.has(originKey)) {
+        osrmRequestsInFlight.add(originKey);
+        fetchDarkSkyRouteTable(origin, DARK_SKY_SPOTS, fetchJsonWithCache)
+            .then(result => {
+                osrmRoutesByOrigin.set(originKey, { ...result, savedAt: Date.now() });
+                const activeOrigin = state.userGps || (() => {
+                    const spot = getActiveSpot();
+                    return { lat: spot.lat, lon: spot.lon };
+                })();
+                if (makeRouteOriginKey(activeOrigin) === originKey) renderSmartSpotRecommender(getActiveSpot());
+            })
+            .catch(error => console.warn('OSRM no disponible; se mantienen tiempos estimados de invierno:', error))
+            .finally(() => osrmRequestsInFlight.delete(originKey));
+    }
+    return null;
+}
+
 function refreshOverallSourceStatus() {
     const labels = [['NOAA', 'noaa'], ['MET', 'met'], ['ECMWF', 'ecmwf'], ['Vegvesen', 'vegvesen']]
         .filter(([, key]) => state.sourceStatus[key] && state.sourceStatus[key] !== 'Pendiente')
@@ -817,7 +846,7 @@ function renderSmartSpotRecommender(activeSpot) {
 
     document.getElementById('routeOriginLabel').textContent = origin.name;
 
-    // Compare the best forecast in the next 24 hours at the origin and each candidate.
+    // Compare only the next active night, from the first dark hour through dawn.
     const originWeatherObj = state.weatherData[activeSpot.id];
     const originList = originWeatherObj ? (state.weatherProvider === 'ecmwf' ? originWeatherObj.ecmwf : originWeatherObj.met) : null;
     const originNow = originList?.length
@@ -825,30 +854,33 @@ function renderSmartSpotRecommender(activeSpot) {
         : { cloudTotal: 40, cloudLayersAvailable: false, cloudLow: 40, cloudMid: 25, cloudHigh: 20, solar: getSolarState(new Date(), origin.lat, origin.lon), dateObj: new Date() };
     const topCard = document.getElementById('topRecommendedSpotCard');
     const grid = document.getElementById('rankedDarkSpotsGrid');
-    const evaluate24HourForecast = (weatherList, location, foehnSpotId = '') => {
-        const forecastStartIndex = findStartIndex(weatherList);
-        const entries = weatherList.slice(forecastStartIndex, forecastStartIndex + 24);
-        const forecastEntries = entries.length > 0
-            ? entries
-            : (weatherList.length > 0 ? weatherList.slice(0, 1) : [originNow]);
+    const evaluateNightForecast = (weatherList, location, foehnSpotId = '') => {
+        const nightEntries = BorealRoadEngine.selectNightWindow(
+            weatherList, Date.now(), DARK_SPOT_THRESHOLDS.forecastHours, DARK_SPOT_THRESHOLDS.darknessFactorMin
+        );
+        const forecastEntries = nightEntries.length ? nightEntries : [];
         let bestForecast = null;
+        let bestImmediateForecast = null;
 
-        forecastEntries.forEach((entry, offset) => {
+        forecastEntries.forEach(entry => {
             let cloudLow = entry.cloudLow ?? 30;
             if ((foehnSpotId === 'skibotn' || foehnSpotId === 'tamokdalen') && !state.weatherData[foehnSpotId]) {
                 cloudLow = Math.max(8, Math.round(cloudLow * 0.58));
             }
 
             const score = calculateAuroraViewingScore(location, { ...entry, cloudLow }).score;
-
-            if (!bestForecast || score > bestForecast.score) {
-                bestForecast = { score, cloudLow, entry };
-            }
+            const forecast = { score, cloudLow, entry };
+            if (!bestForecast || score > bestForecast.score) bestForecast = forecast;
+            if (entry.dateObj.getTime() <= Date.now() + DARK_SPOT_THRESHOLDS.immediateDepartureHours * 60 * 60_000
+                && (!bestImmediateForecast || score > bestImmediateForecast.score)) bestImmediateForecast = forecast;
         });
 
-        return bestForecast;
+        // No night in the forecast means no actionable aurora recommendation.
+        return bestForecast
+            ? { ...bestForecast, immediateScore: bestImmediateForecast?.score ?? null }
+            : { score: 0, cloudLow: 100, entry: weatherList[findStartIndex(weatherList)] || originNow, immediateScore: null };
     };
-    const originForecast = evaluate24HourForecast(originList?.length ? originList : [originNow], origin);
+    const originForecast = evaluateNightForecast(originList?.length ? originList : [originNow], origin);
     const baseOriginProb = originForecast.score;
 
     if (baseOriginProb >= 65) {
@@ -857,9 +889,9 @@ function renderSmartSpotRecommender(activeSpot) {
                 <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 inline-block">
                     Buenas condiciones en tu ubicación
                 </span>
-                <h4 class="text-lg sm:text-xl font-bold text-white">${origin.name}: ${baseOriginProb}% de probabilidad estimada en las próximas 24 h</h4>
+                <h4 class="text-lg sm:text-xl font-bold text-white">${origin.name}: ${baseOriginProb}% de probabilidad en la próxima noche</h4>
                 <p class="text-xs sm:text-sm text-slate-300">
-                    Mejor franja prevista: ${formatDayShort(originForecast.entry.dateObj)} ${formatHour(originForecast.entry.dateObj)} · ${originForecast.cloudLow}% de nubes bajas.
+                    Mejor franja prevista: ${formatDayShort(originForecast.entry.dateObj)} ${formatHour(originForecast.entry.dateObj)} · ${originForecast.cloudLow}% de nubes bajas${originForecast.immediateScore == null ? '' : ` · próximas 4 h: ${originForecast.immediateScore}%`}.
                     Como la probabilidad ya es alta (65% o más), no recomendamos desplazarte a otra ubicación.
                 </p>
             </div>
@@ -873,13 +905,11 @@ function renderSmartSpotRecommender(activeSpot) {
         ? 'harstad'
         : (origin.lat >= 68.9 ? 'tromso' : 'lofoten');
 
-    const evaluatedSpots = DARK_SKY_SPOTS.map(ds => {
-        const distKm = Math.round(haversineKm(origin.lat, origin.lon, ds.lat, ds.lon) * ds.driveFactor);
-        // Rough driving-time estimate; advisory messages are shown separately and never converted to guessed minutes
-        const baseDriveMinutes = Math.max(6, Math.round((distKm / 58) * 60));
-        const vegvesenEval = evaluateVegvesenRouteAdvisories(origin.lat, origin.lon, ds.lat, ds.lon);
-        const driveMinutes = vegvesenEval.blocked ? 999 : baseDriveMinutes;
+    // Render immediately with the winter-speed estimate; OSRM enriches the card asynchronously.
+    const osrmMetrics = requestDarkSkyRoutes(origin);
+    const osrmRoutes = new Map((osrmMetrics?.routes || []).map(route => [route.destinationId, route]));
 
+    const evaluatedSpots = DARK_SKY_SPOTS.map(ds => {
         // Map each dark-sky spot to nearest meteorological dataset
         const weatherKey = state.weatherData[ds.id]
             ? ds.id
@@ -888,10 +918,23 @@ function renderSmartSpotRecommender(activeSpot) {
         const wObj = state.weatherData[weatherKey];
         const wList = wObj ? (state.weatherProvider === 'ecmwf' ? wObj.ecmwf : wObj.met) : null;
         const wNow = wList?.length ? (wList[findStartIndex(wList)] || wList[0]) : { cloudLow: 35, cloudMid: 25, cloudHigh: 20, temp: -3, solar: originNow.solar, dateObj: originNow.dateObj };
-        const candidateForecast = evaluate24HourForecast(wList?.length ? wList : [wNow], ds, ds.id);
+        const candidateForecast = evaluateNightForecast(wList?.length ? wList : [wNow], ds, ds.id);
         const bortleMultiplier = ds.bortle <= 2 ? 1.06 : ds.bortle === 3 ? 1.0 : 0.92;
         const spotViewingProb = Math.max(0, Math.min(99, Math.round(candidateForecast.score * bortleMultiplier)));
         const improvementDelta = spotViewingProb - baseOriginProb;
+
+        const osrmRoute = osrmRoutes.get(ds.id);
+        const hasOsrmRoute = Number.isFinite(osrmRoute?.durationMinutes) && Number.isFinite(osrmRoute?.distanceKm);
+        const distKm = hasOsrmRoute
+            ? osrmRoute.distanceKm
+            : Math.round(haversineKm(origin.lat, origin.lon, ds.lat, ds.lon) * ds.driveFactor);
+        // Fallback assumes a conservative 50 km/h winter average; poor weather adds a small allowance.
+        const fallbackDriveMinutes = Math.max(6, Math.round((distKm / DARK_SPOT_THRESHOLDS.winterAverageSpeedKmh) * 60));
+        const baseDriveMinutes = hasOsrmRoute ? osrmRoute.durationMinutes : fallbackDriveMinutes;
+        const vegvesenEval = evaluateVegvesenRouteAdvisories(origin.lat, origin.lon, ds.lat, ds.lon);
+        const weatherDelayMinutes = hasOsrmRoute ? 0 : BorealRoadEngine.estimateWeatherDelayMinutes(candidateForecast.entry);
+        const extraDriveMinutes = vegvesenEval.extraMinutes + weatherDelayMinutes;
+        const driveMinutes = vegvesenEval.blocked ? 999 : baseDriveMinutes + extraDriveMinutes;
 
         const appleMapsUrl = buildAppleMapsRouteUrl(origin.lat, origin.lon, ds.lat, ds.lon, ds.name);
 
@@ -899,13 +942,18 @@ function renderSmartSpotRecommender(activeSpot) {
             ...ds,
             distKm,
             baseDriveMinutes,
-            extraDriveMinutes: vegvesenEval.extraMinutes,
+            extraDriveMinutes,
+            roadDelayMinutes: vegvesenEval.extraMinutes,
+            weatherDelayMinutes,
+            routeSource: hasOsrmRoute ? osrmMetrics.source : 'Estimación',
+            routeType: hasOsrmRoute ? 'osrm' : 'estimated',
             blockedByVegvesen: vegvesenEval.blocked,
             vegvesenAvailable: vegvesenEval.available,
             vegvesenRouteEstimated: vegvesenEval.routeEstimated,
             advisoryEs: vegvesenEval.translatedSummaryEs,
             driveMinutes,
             cloudLow: candidateForecast.cloudLow,
+            immediateProb: candidateForecast.immediateScore == null ? null : Math.max(0, Math.min(99, Math.round(candidateForecast.immediateScore * bortleMultiplier))),
             temp: candidateForecast.entry.temp,
             bestForecastTime: `${formatDayShort(candidateForecast.entry.dateObj)} ${formatHour(candidateForecast.entry.dateObj)}`,
             viewingProb: spotViewingProb,
@@ -916,8 +964,9 @@ function renderSmartSpotRecommender(activeSpot) {
         };
     });
 
-    // Strict filter: max 1 hour driving time including Vegvesen advisories (<= 60 min), unblocked, AND strictly higher probability than origin (> 0 improvement)
-    let improvements = evaluatedSpots.filter(s => !s.blockedByVegvesen && s.driveMinutes <= 60 && s.improvementDelta > 0);
+    // Avoid unnecessary trips: require at least +10 points, <=60 min including estimated delays, and no confirmed closure.
+    let improvements = evaluatedSpots.filter(s => !s.blockedByVegvesen && s.driveMinutes <= 60
+        && s.improvementDelta >= DARK_SPOT_THRESHOLDS.minimumImprovementPoints);
     if (state.routeScope === 'nearby') {
         const sameZoneImprovements = improvements.filter(s => s.zone === originZone);
         if (sameZoneImprovements.length > 0) {
@@ -925,16 +974,20 @@ function renderSmartSpotRecommender(activeSpot) {
         }
     }
 
-    improvements.sort((a, b) => b.viewingProb - a.viewingProb || a.driveMinutes - b.driveMinutes);
+    improvements.sort((a, b) =>
+        BorealRoadEngine.routeEfficiencyScore(b.improvementDelta, b.driveMinutes)
+        - BorealRoadEngine.routeEfficiencyScore(a.improvementDelta, a.driveMinutes)
+        || a.driveMinutes - b.driveMinutes
+    );
 
     if (improvements.length === 0) {
         topCard.innerHTML = `
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div class="space-y-1.5">
                     <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 inline-block">
-                        Sin ruta recomendada (&le; 1h estimada)
+                        Sin ruta recomendada (&le; 1h de viaje)
                     </span>
-                    <h4 class="text-lg sm:text-xl font-bold text-white">No se encontró una alternativa elegible que mejore el pronóstico de ${origin.name} (${baseOriginProb}% en 24 h)</h4>
+                    <h4 class="text-lg sm:text-xl font-bold text-white">No se encontró una alternativa que mejore al menos 10 puntos la próxima noche frente a ${origin.name} (${baseOriginProb}%)</h4>
                     <p class="text-xs sm:text-sm text-slate-400">No se muestran avisos de Vegvesen porque no hay un destino recomendado al que asociarlos.</p>
                 </div>
             </div>
@@ -950,29 +1003,32 @@ function renderSmartSpotRecommender(activeSpot) {
             <div class="space-y-2 max-w-2xl">
                 <div class="flex flex-wrap items-center gap-2">
                     <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-400 text-slate-950 uppercase tracking-wide">
-                        Mejor alternativa prevista (24 h · &le; 1h estimada)
+                        Mejor alternativa para la próxima noche · &le; 1h de viaje
+                    </span>
+                    <span title="Ruta calculada por carretera con OSRM; la duración no incluye tráfico en vivo." class="text-[11px] font-semibold px-2.5 py-0.5 rounded-lg border ${best.routeType === 'osrm' ? 'bg-emerald-500/15 text-emerald-200 border-emerald-400/30' : 'bg-amber-500/15 text-amber-200 border-amber-400/30'}">
+                        ${best.routeType === 'osrm' ? `Ruta OSRM${best.routeSource?.includes('Caché') ? ' · caché' : ''}` : 'Tiempo estimado · invierno'}
                     </span>
                     <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-lg border ${best.vegvesenAvailable ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30' : 'bg-amber-500/15 text-amber-200 border-amber-400/30'}">
                         ${best.vegvesenAvailable ? 'Avisos Vegvesen consultados' : 'Avisos Vegvesen sin verificar'}
                     </span>
                     <span class="text-xs font-mono font-bold text-emerald-300 bg-emerald-500/20 px-2.5 py-0.5 rounded-lg border border-emerald-500/30">
-                        Prob. máxima en 24 h: ${best.viewingProb}% · +${best.improvementDelta} puntos vs. ${baseOriginProb}% en origen
+                        Prob. máxima de la noche: ${best.viewingProb}% · +${best.improvementDelta} puntos porcentuales vs. ${baseOriginProb}% en origen
                     </span>
                     <span class="text-xs font-mono text-cyan-300 bg-slate-900/80 px-2.5 py-0.5 rounded-lg border border-white/10">
                         Bortle ${best.bortle} · Nubes bajas: ${best.cloudLow}%
                     </span>
                 </div>
                 <h4 class="text-xl sm:text-2xl font-extrabold text-white">${best.name}</h4>
-                <p class="text-xs text-cyan-200">Mejor franja prevista: ${best.bestForecastTime}</p>
+                <p class="text-xs text-cyan-200">Mejor franja nocturna: ${best.bestForecastTime}${best.immediateProb == null ? '' : ` · próximas 4 h: ${best.immediateProb}%`}</p>
                 <p class="text-xs sm:text-sm text-slate-300">
                     <strong class="text-emerald-300">${best.microclimate}:</strong> ${best.parking}
                 </p>
                 ${best.cloudLow > 60 ? `<p class="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">Aunque mejora frente al origen, ${best.cloudLow}% de nubes bajas puede ocultar la aurora. La probabilidad es una estimación, no una garantía.</p>` : ''}
                 <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">
-                    <strong class="font-bold text-amber-300">Estado de carretera · avisos cercanos:</strong> ${best.advisoryEs} <span class="text-xs text-slate-400">(${best.vegvesenRouteEstimated ? 'corredor vial aproximado' : 'cercanía a puntos relevantes'}; verifica el trazado exacto en Vegvesen)</span>
+                    <strong class="font-bold text-amber-300">Estado de carretera · avisos cercanos${best.roadDelayMinutes > 0 ? ` · +${best.roadDelayMinutes} min previstos` : ''}:</strong> ${best.advisoryEs} <span class="text-xs text-slate-400">(${best.vegvesenRouteEstimated ? 'corredor vial aproximado' : 'cercanía a puntos relevantes'}; verifica el trazado exacto en Vegvesen)</span>
                 </div>
                 <div class="flex flex-wrap items-center gap-4 pt-1 text-xs font-mono text-slate-300">
-                    <span class="flex items-center gap-1.5 text-emerald-300 font-semibold"><i data-lucide="car" class="w-4 h-4 text-cyan-400"></i> ~${best.distKm} km · ~${formatDuration(best.driveMinutes)} estimados desde ${origin.name}</span>
+                    <span class="flex items-center gap-1.5 text-emerald-300 font-semibold"><i data-lucide="car" class="w-4 h-4 text-cyan-400"></i> ${best.routeType === 'osrm' ? '' : '~'}${best.distKm} km · ${best.routeType === 'osrm' ? '' : '~'}${formatDuration(best.driveMinutes)} ${best.routeType === 'osrm' ? 'por carretera' : 'estimados'} desde ${origin.name}${best.weatherDelayMinutes > 0 ? ` · meteo +${best.weatherDelayMinutes} min` : ''}</span>
                     <span class="flex items-center gap-1.5"><i data-lucide="thermometer" class="w-4 h-4 text-amber-400"></i> ${best.temp.toFixed(1)}°C</span>
                     <span class="flex items-center gap-1.5"><i data-lucide="map-pin" class="w-4 h-4 text-purple-400"></i> ${best.lat.toFixed(4)}°N, ${best.lon.toFixed(4)}°E</span>
                 </div>
@@ -1005,7 +1061,7 @@ function renderSmartSpotRecommender(activeSpot) {
             <div>
                 <div class="flex items-center justify-between gap-2 mb-1.5">
                     <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
-                        ${item.viewingProb}% máx. 24 h (+${item.improvementDelta} puntos vs. origen)
+                        ${item.viewingProb}% máx. noche (+${item.improvementDelta} puntos porcentuales vs. origen)
                     </span>
                     <span class="text-xs font-mono font-bold text-cyan-300">
                         Nubes: ${item.cloudLow}%
@@ -1013,12 +1069,12 @@ function renderSmartSpotRecommender(activeSpot) {
                 </div>
                 <h5 class="text-sm font-bold text-white leading-snug">${item.name}</h5>
                 <p class="text-[11px] text-slate-400 mt-0.5">${item.regionLabel} · Bortle ${item.bortle}</p>
-                <p class="text-[11px] text-cyan-200 mt-1">Mejor franja: ${item.bestForecastTime}</p>
-                <p class="text-[11px] text-amber-200/90 mt-2 line-clamp-2">Vegvesen (ES): ${item.advisoryEs}</p>
+                <p class="text-[11px] text-cyan-200 mt-1">Mejor franja: ${item.bestForecastTime}${item.immediateProb == null ? '' : ` · próximas 4 h: ${item.immediateProb}%`}</p>
+                <p class="text-[11px] text-amber-200/90 mt-2 line-clamp-2">Vegvesen${item.roadDelayMinutes > 0 ? ` · +${item.roadDelayMinutes} min previstos` : ''}: ${item.advisoryEs}</p>
             </div>
 
             <div class="pt-2.5 border-t border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span class="text-[11px] font-mono text-emerald-300">~${item.distKm} km · ~${formatDuration(item.driveMinutes)}</span>
+                <span class="text-[11px] font-mono text-emerald-300">${item.routeType === 'osrm' ? '' : '~'}${item.distKm} km · ${item.routeType === 'osrm' ? '' : '~'}${formatDuration(item.driveMinutes)} · ${item.routeType === 'osrm' ? 'OSRM' : 'estimado'}</span>
                 <div class="flex items-center gap-2">
                     <a href="${item.park4nightUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-[11px] font-semibold transition">
                         <i data-lucide="map-pin" class="w-3 h-3"></i>

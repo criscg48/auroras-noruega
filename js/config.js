@@ -107,7 +107,7 @@ export const DARK_SKY_SPOTS = [
     }
 ];
 
-export const CACHE_TTL = Object.freeze({ noaaKp: 5 * 60_000, noaaRtsw: 60_000, metNorway: 10 * 60_000, openMeteo: 10 * 60_000, vegvesen: 2 * 60_000 });
+export const CACHE_TTL = Object.freeze({ noaaKp: 5 * 60_000, noaaRtsw: 60_000, metNorway: 10 * 60_000, openMeteo: 10 * 60_000, vegvesen: 2 * 60_000, osrm: 30 * 60_000 });
 export const API_TIMEOUT_MS = 15_000;
 export const WEATHER_THRESHOLDS = Object.freeze({
     l1FutureToleranceMinutes: 5, l1FullWeightMinutes: 30, l1StaleMinutes: 45,
@@ -116,4 +116,8 @@ export const WEATHER_THRESHOLDS = Object.freeze({
     kpMin: 0, kpMax: 9, cloudFullBlockPercent: 100
 });
 export const ROAD_THRESHOLDS = Object.freeze({ routeSnapKm: 12, corridorMatchKm: 2.5, confirmedClosureKm: 1.5, endpointNoticeKm: 8 });
+export const DARK_SPOT_THRESHOLDS = Object.freeze({
+    winterAverageSpeedKmh: 50, forecastHours: 24, immediateDepartureHours: 4,
+    darknessFactorMin: 0.35, minimumImprovementPoints: 10, timePenaltyPerMinute: 0.25
+});
 export const MAX_STALE_CACHE_MS = ttl => Math.max(ttl * 8, 15 * 60_000);
