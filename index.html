@@ -350,21 +350,17 @@
                 <div>
                     <div class="section-kicker inline-flex items-center gap-1.5 mb-1.5">
                         <i data-lucide="navigation-2" class="w-3.5 h-3.5"></i>
-                        <span>Ruta recomendada · Máximo 60 min · Solo mejoras</span>
+                        <span>Ruta para camper · Hasta 75 min · Mejora clara de cielo</span>
                     </div>
                     <h3 class="text-lg sm:text-xl font-bold text-white">Encuentra un claro antes de salir.</h3>
                     <p class="text-xs sm:text-sm text-slate-400 mt-0.5">
-                        Muestra puntos con mejores condiciones estimadas a <strong>&le; 60 min en coche</strong> desde <span id="routeOriginLabel" class="text-cyan-300 font-semibold">tu ubicación seleccionada</span>. El tiempo es aproximado; puedes calcular la ruta y consultar alertas en <strong>Vegvesen</strong> y ver paradas cercanas en <strong>Park4night</strong>.
+                        Prioriza puntos con una mejora mínima de 10 puntos y hasta <strong>75 min por carretera</strong> desde <span id="routeOriginLabel" class="text-cyan-300 font-semibold">tu ubicación seleccionada</span>. Puedes consultar todos los puntos ordenados por cielo para esta noche.
                     </p>
                 </div>
 
-                <!-- Region Scope Filter for Route Recommendations -->
                 <div class="route-switcher flex items-center gap-1.5 self-start">
-                    <button id="routeScopeNearbyBtn" onclick="setRouteScope('nearby')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 text-slate-950 transition cursor-pointer">
-                        Cerca de mí (&le;60 min)
-                    </button>
-                    <button id="routeScopeAllBtn" onclick="setRouteScope('all')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition cursor-pointer">
-                        Toda la región
+                    <button id="showAllDarkSpotsBtn" onclick="toggleAllDarkSpots()" aria-pressed="false" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white border border-white/10 transition cursor-pointer">
+                        Ver todos los puntos esta noche
                     </button>
                 </div>
             </div>

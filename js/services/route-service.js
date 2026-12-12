@@ -11,7 +11,8 @@ export async function fetchDarkSkyRouteTable(origin, destinations, fetchJson) {
     // Use the rounded origin in both the cache key and request so cached geometry matches its key.
     const lat = roundedCoordinate(origin.lat);
     const lon = roundedCoordinate(origin.lon);
-    const cacheKey = `osrm:dark-sky:${lat},${lon}`;
+    // Bump the route-set key when DARK_SKY_SPOTS changes so old 8-point tables are not reused.
+    const cacheKey = `osrm:dark-sky-v2:${lat},${lon}`;
     const coordinates = [
         `${lon},${lat}`,
         ...destinations.map(point => `${point.lon},${point.lat}`)

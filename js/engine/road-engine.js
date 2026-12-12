@@ -17,13 +17,14 @@ const ARCTIC_ROAD_NETWORK = {
         svolvær: [68.2342, 14.5683], kabelvåg: [68.2100, 14.4800], henningsvær: [68.1525, 14.2055],
         gimsøy: [68.3292, 14.1561], leknes: [68.1475, 13.6115], haukland: [68.1997, 13.5289],
         flakstad: [68.1058, 13.2847], reine: [67.9324, 13.0897], hamnøy: [67.9464, 13.1311],
-        harstad: [68.7983, 16.5410], tjeldsund: [68.5000, 16.5000], fiskebøl: [68.4200, 14.9700]
+        harstad: [68.7983, 16.5410], tjeldsundbrua: [68.6263, 16.5926], tjeldsund: [68.5000, 16.5000],
+        fiskebøl: [68.4200, 14.9700], austnesfjorden: [68.31497, 14.71419]
     },
     edges: [
         ['tromsø','kvaløya'],['kvaløya','eidkjosen'],['eidkjosen','kaldfjord'],['kaldfjord','kattfjord'],['kattfjord','sommarøy'],
         ['tromsø','nordkjosbotn'],['nordkjosbotn','heia'],['heia','tamok'],['nordkjosbotn','oteren'],['oteren','skibotn'],
-        ['harstad','tjeldsund'],['tjeldsund','fiskebøl'],['fiskebøl','svolvær'],
-        ['svolvær','kabelvåg'],['kabelvåg','henningsvær'],['kabelvåg','gimsøy'],['gimsøy','leknes'],
+        ['harstad','tjeldsundbrua'],['tjeldsundbrua','tjeldsund'],['tjeldsund','fiskebøl'],['fiskebøl','svolvær'],
+        ['svolvær','kabelvåg'],['kabelvåg','henningsvær'],['kabelvåg','austnesfjorden'],['austnesfjorden','gimsøy'],['gimsøy','leknes'],
         ['leknes','haukland'],['leknes','flakstad'],['flakstad','reine'],['reine','hamnøy']
     ]
 };

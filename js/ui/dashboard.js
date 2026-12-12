@@ -21,7 +21,7 @@ const state = {
     selectedSpotId: 'svolvaer',
     customSpot: null,
     userGps: null, // { lat, lon, label }
-    routeScope: 'nearby', // 'nearby' | 'all'
+    showAllDarkSpots: false,
     vegvesenAdvisories: {
         loaded: false,
         error: null,
@@ -736,16 +736,16 @@ function buildVegvesenRouteUrl(origin, destination) {
     return `https://www.vegvesen.no/trafikk/ruteplanlegger?${params.toString()}`;
 }
 
-function setRouteScope(scope) {
-    commitState({ routeScope: scope });
-    const nearbyBtn = document.getElementById('routeScopeNearbyBtn');
-    const allBtn = document.getElementById('routeScopeAllBtn');
-    if (scope === 'nearby') {
-        nearbyBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 text-slate-950 transition cursor-pointer';
-        allBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition cursor-pointer';
-    } else {
-        allBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 text-slate-950 transition cursor-pointer';
-        nearbyBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition cursor-pointer';
+function toggleAllDarkSpots() {
+    const showAllDarkSpots = !state.showAllDarkSpots;
+    commitState({ showAllDarkSpots });
+    const button = document.getElementById('showAllDarkSpotsBtn');
+    if (button) {
+        button.setAttribute('aria-pressed', String(showAllDarkSpots));
+        button.textContent = showAllDarkSpots ? 'Volver al modo inteligente' : 'Ver todos los puntos esta noche';
+        button.className = showAllDarkSpots
+            ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 text-slate-950 transition cursor-pointer'
+            : 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white border border-white/10 transition cursor-pointer';
     }
     renderDashboard();
 }
@@ -883,7 +883,7 @@ function renderSmartSpotRecommender(activeSpot) {
     const originForecast = evaluateNightForecast(originList?.length ? originList : [originNow], origin);
     const baseOriginProb = originForecast.score;
 
-    if (baseOriginProb >= 65) {
+    if (baseOriginProb >= 65 && !state.showAllDarkSpots) {
         topCard.innerHTML = `
             <div class="space-y-2">
                 <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 inline-block">
@@ -901,10 +901,6 @@ function renderSmartSpotRecommender(activeSpot) {
     }
 
     // Determine current zone ('tromso' vs 'lofoten') based on latitude
-    const originZone = activeSpot.id === 'harstad'
-        ? 'harstad'
-        : (origin.lat >= 68.9 ? 'tromso' : 'lofoten');
-
     // Render immediately with the winter-speed estimate; OSRM enriches the card asynchronously.
     const osrmMetrics = requestDarkSkyRoutes(origin);
     const osrmRoutes = new Map((osrmMetrics?.routes || []).map(route => [route.destinationId, route]));
@@ -913,7 +909,9 @@ function renderSmartSpotRecommender(activeSpot) {
         // Map each dark-sky spot to nearest meteorological dataset
         const weatherKey = state.weatherData[ds.id]
             ? ds.id
-            : (ds.zone === 'tromso' ? 'tromso' : (ds.id === 'gimsoy' || ds.id === 'haukland' ? 'svolvaer' : 'reine'));
+            : (ds.zone === 'tromso' ? 'tromso'
+                : ds.zone === 'harstad' ? 'harstad'
+                    : (ds.id === 'gimsoy' || ds.id === 'haukland' || ds.id === 'austnesfjorden' ? 'svolvaer' : 'reine'));
 
         const wObj = state.weatherData[weatherKey];
         const wList = wObj ? (state.weatherProvider === 'ecmwf' ? wObj.ecmwf : wObj.met) : null;
@@ -935,8 +933,15 @@ function renderSmartSpotRecommender(activeSpot) {
         const weatherDelayMinutes = hasOsrmRoute ? 0 : BorealRoadEngine.estimateWeatherDelayMinutes(candidateForecast.entry);
         const extraDriveMinutes = vegvesenEval.extraMinutes + weatherDelayMinutes;
         const driveMinutes = vegvesenEval.blocked ? 999 : baseDriveMinutes + extraDriveMinutes;
+        const windSpeed = Number.isFinite(candidateForecast.entry.windSpeed) ? candidateForecast.entry.windSpeed : null;
+        const roadText = `${vegvesenEval.roadStates.join(' ')} ${vegvesenEval.translatedSummaryEs}`;
+        const roadCamperCaution = vegvesenEval.roadStates.some(label => ['Hielo', 'Viento', 'Convoy'].includes(label))
+            || /nieve|snow|snø|wind|viento|convoy|kolonne|hielo|ice|glatt/i.test(roadText);
+        const camperCaution = vegvesenEval.blocked || roadCamperCaution
+            || (ds.windExposure === 'alta' && windSpeed != null && windSpeed > DARK_SPOT_THRESHOLDS.highWindMs);
 
         const appleMapsUrl = buildAppleMapsRouteUrl(origin.lat, origin.lon, ds.lat, ds.lon, ds.name);
+        const googleMapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(`${origin.lat},${origin.lon}`)}&destination=${encodeURIComponent(`${ds.lat},${ds.lon}`)}&travelmode=driving`;
 
         return {
             ...ds,
@@ -945,6 +950,9 @@ function renderSmartSpotRecommender(activeSpot) {
             extraDriveMinutes,
             roadDelayMinutes: vegvesenEval.extraMinutes,
             weatherDelayMinutes,
+            windSpeed,
+            camperCaution,
+            roadCamperCaution,
             routeSource: hasOsrmRoute ? osrmMetrics.source : 'Estimación',
             routeType: hasOsrmRoute ? 'osrm' : 'estimated',
             blockedByVegvesen: vegvesenEval.blocked,
@@ -959,25 +967,24 @@ function renderSmartSpotRecommender(activeSpot) {
             viewingProb: spotViewingProb,
             improvementDelta,
             appleMapsUrl,
+            googleMapsUrl,
             park4nightUrl: buildPark4nightUrl(ds.lat, ds.lon),
             vegvesenUrl: buildVegvesenRouteUrl(origin, ds)
         };
     });
 
-    // Avoid unnecessary trips: require at least +10 points, <=60 min including estimated delays, and no confirmed closure.
-    let improvements = evaluatedSpots.filter(s => !s.blockedByVegvesen && s.driveMinutes <= 60
-        && s.improvementDelta >= DARK_SPOT_THRESHOLDS.minimumImprovementPoints);
-    if (state.routeScope === 'nearby') {
-        const sameZoneImprovements = improvements.filter(s => s.zone === originZone);
-        if (sameZoneImprovements.length > 0) {
-            improvements = sameZoneImprovements;
-        }
-    }
+    // Smart mode requires a meaningful sky improvement, a <=75-minute trip, and no confirmed closure.
+    let improvements = state.showAllDarkSpots
+        ? [...evaluatedSpots]
+        : evaluatedSpots.filter(s => !s.blockedByVegvesen
+            && s.driveMinutes <= DARK_SPOT_THRESHOLDS.maxRecommendedDriveMinutes
+            && s.improvementDelta >= DARK_SPOT_THRESHOLDS.minimumImprovementPoints);
 
-    improvements.sort((a, b) =>
-        BorealRoadEngine.routeEfficiencyScore(b.improvementDelta, b.driveMinutes)
-        - BorealRoadEngine.routeEfficiencyScore(a.improvementDelta, a.driveMinutes)
-        || a.driveMinutes - b.driveMinutes
+    improvements.sort(state.showAllDarkSpots
+        ? (a, b) => b.viewingProb - a.viewingProb || a.driveMinutes - b.driveMinutes
+        : (a, b) => BorealRoadEngine.routeEfficiencyScore(b.improvementDelta, b.driveMinutes)
+            - BorealRoadEngine.routeEfficiencyScore(a.improvementDelta, a.driveMinutes)
+            || a.driveMinutes - b.driveMinutes
     );
 
     if (improvements.length === 0) {
@@ -985,9 +992,9 @@ function renderSmartSpotRecommender(activeSpot) {
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div class="space-y-1.5">
                     <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 inline-block">
-                        Sin ruta recomendada (&le; 1h de viaje)
+                        ${state.showAllDarkSpots ? 'No hay puntos con ruta disponible' : `Sin alternativa a ≤${DARK_SPOT_THRESHOLDS.maxRecommendedDriveMinutes} min`}
                     </span>
-                    <h4 class="text-lg sm:text-xl font-bold text-white">No se encontró una alternativa que mejore al menos 10 puntos la próxima noche frente a ${origin.name} (${baseOriginProb}%)</h4>
+                    <h4 class="text-lg sm:text-xl font-bold text-white">${state.showAllDarkSpots ? 'No hay rutas disponibles para los puntos de la lista.' : `No se encontró una alternativa que mejore al menos ${DARK_SPOT_THRESHOLDS.minimumImprovementPoints} puntos esta noche frente a ${origin.name} (${baseOriginProb}%)`}</h4>
                     <p class="text-xs sm:text-sm text-slate-400">No se muestran avisos de Vegvesen porque no hay un destino recomendado al que asociarlos.</p>
                 </div>
             </div>
@@ -997,13 +1004,16 @@ function renderSmartSpotRecommender(activeSpot) {
     }
 
     const best = improvements[0];
+    const camperSuitabilityLabel = best.camperSuitability === 'ideal'
+        ? 'Apta camper'
+        : best.camperSuitability === 'estrecho' ? 'Espacio justo' : 'Precaución camper';
 
     topCard.innerHTML = `
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
             <div class="space-y-2 max-w-2xl">
                 <div class="flex flex-wrap items-center gap-2">
                     <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-400 text-slate-950 uppercase tracking-wide">
-                        Mejor alternativa para la próxima noche · &le; 1h de viaje
+                        ${state.showAllDarkSpots ? 'Puntos ordenados por cielo esta noche' : 'Recomendación inteligente · ≤' + DARK_SPOT_THRESHOLDS.maxRecommendedDriveMinutes + ' min'}
                     </span>
                     <span title="Ruta calculada por carretera con OSRM; la duración no incluye tráfico en vivo." class="text-[11px] font-semibold px-2.5 py-0.5 rounded-lg border ${best.routeType === 'osrm' ? 'bg-emerald-500/15 text-emerald-200 border-emerald-400/30' : 'bg-amber-500/15 text-amber-200 border-amber-400/30'}">
                         ${best.routeType === 'osrm' ? `Ruta OSRM${best.routeSource?.includes('Caché') ? ' · caché' : ''}` : 'Tiempo estimado · invierno'}
@@ -1011,8 +1021,13 @@ function renderSmartSpotRecommender(activeSpot) {
                     <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-lg border ${best.vegvesenAvailable ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30' : 'bg-amber-500/15 text-amber-200 border-amber-400/30'}">
                         ${best.vegvesenAvailable ? 'Avisos Vegvesen consultados' : 'Avisos Vegvesen sin verificar'}
                     </span>
+                    <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-lg border ${best.camperSuitability === 'ideal' ? 'bg-emerald-500/15 text-emerald-200 border-emerald-400/30' : best.camperSuitability === 'estrecho' ? 'bg-rose-500/15 text-rose-200 border-rose-400/30' : 'bg-amber-500/15 text-amber-200 border-amber-400/30'}">
+                        ${camperSuitabilityLabel}
+                    </span>
+                    ${best.blockedByVegvesen ? '<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-lg bg-rose-500/15 text-rose-200 border border-rose-400/30">BLOQUEADO</span>' : ''}
+                    ${best.camperCaution ? '<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-lg bg-rose-500/15 text-rose-200 border border-rose-400/30">Precaución camper</span>' : ''}
                     <span class="text-xs font-mono font-bold text-emerald-300 bg-emerald-500/20 px-2.5 py-0.5 rounded-lg border border-emerald-500/30">
-                        Prob. máxima de la noche: ${best.viewingProb}% · +${best.improvementDelta} puntos porcentuales vs. ${baseOriginProb}% en origen
+                        Prob. noche: ${best.viewingProb}% · ${best.improvementDelta >= 0 ? '+' : ''}${best.improvementDelta} puntos vs. ${baseOriginProb}% en origen
                     </span>
                     <span class="text-xs font-mono text-cyan-300 bg-slate-900/80 px-2.5 py-0.5 rounded-lg border border-white/10">
                         Bortle ${best.bortle} · Nubes bajas: ${best.cloudLow}%
@@ -1023,12 +1038,15 @@ function renderSmartSpotRecommender(activeSpot) {
                 <p class="text-xs sm:text-sm text-slate-300">
                     <strong class="text-emerald-300">${best.microclimate}:</strong> ${best.parking}
                 </p>
+                <p class="text-xs text-slate-300"><strong class="text-emerald-200">Aparcamiento/pernocta:</strong> ${best.overnightNote}</p>
+                <p class="text-xs ${best.camperCaution ? 'text-rose-200' : 'text-slate-300'}"><strong>Viento en destino:</strong> ${best.windSpeed == null ? 'sin dato' : best.windSpeed.toFixed(1) + ' m/s'} · exposición ${best.windExposure}${best.windExposure === 'alta' && best.windSpeed > DARK_SPOT_THRESHOLDS.highWindMs ? ' · supera 10 m/s' : ''}</p>
+                ${best.blockedByVegvesen ? '<p class="p-3 rounded-xl bg-rose-500/10 border border-rose-400/30 text-xs font-semibold text-rose-200">TRAMO BLOQUEADO según Vegvesen. No inicies el desplazamiento.</p>' : ''}
                 ${best.cloudLow > 60 ? `<p class="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">Aunque mejora frente al origen, ${best.cloudLow}% de nubes bajas puede ocultar la aurora. La probabilidad es una estimación, no una garantía.</p>` : ''}
                 <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">
                     <strong class="font-bold text-amber-300">Estado de carretera · avisos cercanos${best.roadDelayMinutes > 0 ? ` · +${best.roadDelayMinutes} min previstos` : ''}:</strong> ${best.advisoryEs} <span class="text-xs text-slate-400">(${best.vegvesenRouteEstimated ? 'corredor vial aproximado' : 'cercanía a puntos relevantes'}; verifica el trazado exacto en Vegvesen)</span>
                 </div>
                 <div class="flex flex-wrap items-center gap-4 pt-1 text-xs font-mono text-slate-300">
-                    <span class="flex items-center gap-1.5 text-emerald-300 font-semibold"><i data-lucide="car" class="w-4 h-4 text-cyan-400"></i> ${best.routeType === 'osrm' ? '' : '~'}${best.distKm} km · ${best.routeType === 'osrm' ? '' : '~'}${formatDuration(best.driveMinutes)} ${best.routeType === 'osrm' ? 'por carretera' : 'estimados'} desde ${origin.name}${best.weatherDelayMinutes > 0 ? ` · meteo +${best.weatherDelayMinutes} min` : ''}</span>
+                    <span class="flex items-center gap-1.5 text-emerald-300 font-semibold"><i data-lucide="car" class="w-4 h-4 text-cyan-400"></i> ${best.blockedByVegvesen ? "Ruta bloqueada según Vegvesen · no iniciar desplazamiento" : (best.routeType === "osrm" ? "" : "~") + best.distKm + " km · " + (best.routeType === "osrm" ? "" : "~") + formatDuration(best.driveMinutes) + " " + (best.routeType === "osrm" ? "por carretera" : "estimados") + " desde " + origin.name + (best.weatherDelayMinutes > 0 ? " · meteo +" + best.weatherDelayMinutes + " min" : "")}</span>
                     <span class="flex items-center gap-1.5"><i data-lucide="thermometer" class="w-4 h-4 text-amber-400"></i> ${best.temp.toFixed(1)}°C</span>
                     <span class="flex items-center gap-1.5"><i data-lucide="map-pin" class="w-4 h-4 text-purple-400"></i> ${best.lat.toFixed(4)}°N, ${best.lon.toFixed(4)}°E</span>
                 </div>
@@ -1043,6 +1061,7 @@ function renderSmartSpotRecommender(activeSpot) {
                     <i data-lucide="map-pin" class="w-4 h-4"></i>
                     <span>Ver paradas cercanas en Park4night</span>
                 </a>
+                ${best.blockedByVegvesen ? '' : '<a href="' + best.googleMapsUrl + '" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-white/10 text-xs font-semibold transition"><i data-lucide="map" class="w-4 h-4"></i><span>Google Maps</span></a>'}
                 <button onclick="exportRouteToAppleMaps(${origin.lat}, ${origin.lon}, ${best.lat}, ${best.lon}, '${best.name.replace(/'/g, "\\'")}', '${best.advisoryEs.replace(/'/g, "\\'")}', ${best.blockedByVegvesen})" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-white/10 text-xs font-semibold transition cursor-pointer">
                     <i data-lucide="navigation" class="w-4 h-4"></i>
                     <span>Apple Maps</span>
@@ -1055,7 +1074,7 @@ function renderSmartSpotRecommender(activeSpot) {
         </div>
     `;
 
-    const secondaryImprovements = improvements.slice(1, 5);
+    const secondaryImprovements = state.showAllDarkSpots ? improvements.slice(1) : improvements.slice(1, 5);
     grid.innerHTML = secondaryImprovements.map((item) => `
         <div class="rounded-2xl p-4 bg-slate-900/75 border border-emerald-500/25 flex flex-col justify-between gap-3">
             <div>
@@ -1069,13 +1088,15 @@ function renderSmartSpotRecommender(activeSpot) {
                 </div>
                 <h5 class="text-sm font-bold text-white leading-snug">${item.name}</h5>
                 <p class="text-[11px] text-slate-400 mt-0.5">${item.regionLabel} · Bortle ${item.bortle}</p>
+                <p class="text-[11px] mt-1 ${item.camperCaution ? 'text-rose-200' : 'text-emerald-200'}">${item.camperSuitability === 'ideal' ? 'Apta camper' : item.camperSuitability === 'estrecho' ? 'Espacio justo' : 'Precaución camper'}${item.camperCaution ? ' · Revisar viento/avisos' : ''} · viento ${item.windSpeed == null ? 's/d' : item.windSpeed.toFixed(1) + ' m/s'} · exposición ${item.windExposure}</p>
+                <p class="text-[11px] text-slate-400 mt-1">${item.overnightNote}</p>
                 <p class="text-[11px] text-cyan-200 mt-1">Mejor franja: ${item.bestForecastTime}${item.immediateProb == null ? '' : ` · próximas 4 h: ${item.immediateProb}%`}</p>
                 <p class="text-[11px] text-amber-200/90 mt-2 line-clamp-2">Vegvesen${item.roadDelayMinutes > 0 ? ` · +${item.roadDelayMinutes} min previstos` : ''}: ${item.advisoryEs}</p>
             </div>
 
             <div class="pt-2.5 border-t border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <span class="text-[11px] font-mono text-emerald-300">${item.routeType === 'osrm' ? '' : '~'}${item.distKm} km · ${item.routeType === 'osrm' ? '' : '~'}${formatDuration(item.driveMinutes)} · ${item.routeType === 'osrm' ? 'OSRM' : 'estimado'}</span>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                     <a href="${item.park4nightUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-[11px] font-semibold transition">
                         <i data-lucide="map-pin" class="w-3 h-3"></i>
                         <span>Park4night</span>
@@ -1084,6 +1105,8 @@ function renderSmartSpotRecommender(activeSpot) {
                         <i data-lucide="route" class="w-3 h-3"></i>
                         <span>Vegvesen</span>
                     </a>
+                    ${item.blockedByVegvesen ? '<span class="text-[10px] font-bold text-rose-200">BLOQUEADO · no iniciar ruta</span>' : '<a href="' + item.appleMapsUrl + '" target="_blank" rel="noopener noreferrer" class="text-[11px] font-semibold text-slate-200 hover:text-white">Apple Maps ↗</a>'}
+                    ${item.blockedByVegvesen ? '' : '<a href="' + item.googleMapsUrl + '" target="_blank" rel="noopener noreferrer" class="text-[11px] font-semibold text-slate-200 hover:text-white">Google Maps ↗</a>'}
                 </div>
             </div>
         </div>
@@ -1446,6 +1469,6 @@ function showToast(message) {
 
 export const inlineActions = {
     useDeviceGps, setWeatherProvider, refreshAllData, applyCustomLocation,
-    setRouteScope, setTimelineFilter, handleOvationImageError,
+    toggleAllDarkSpots, setTimelineFilter, handleOvationImageError,
     exportRouteToAppleMaps, copyCoords, selectSpot, toggleCustomCoordsBar
 };
