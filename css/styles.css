@@ -712,12 +712,8 @@ main > section:not(.page-intro) > .glass-card,main > section.glass-card { paddin
 #auroraForecastMapAuroraTab,#auroraForecastMapCloudTab { border-radius:999px!important; }
 .aurora-forecast-map,.aurora-webcams-map { border-radius:.75rem!important; }
 
-/* Webcams mantienen la misma marca, con una navegación más ligera. */
+/* Ajustes para la cabecera compartida cuando la página no incluye pestañas de ubicación. */
 header:not(:has(#locationTabs)) > div:first-child { min-height:66px; padding-top:.45rem; padding-bottom:.45rem; }
-.brand-lockup { display:flex; flex-direction:column; gap:.3rem; }
-.brand-lockup strong { font-family:var(--font-display); font-size:.8rem; letter-spacing:.13em; }
-.brand-lockup i { color:var(--aurora); font-style:normal; }
-.brand-lockup small { color:#819087; font-size:.58rem; letter-spacing:.11em; text-transform:uppercase; }
 body:has(.aurora-webcams-map) main > section { overflow:hidden; }
 body:has(.aurora-webcams-map) main > section:first-child > div:first-child { padding-bottom:1.1rem; border-bottom:1px solid var(--line); }
 body:has(.aurora-webcams-map) main h1 { font-size:clamp(1.5rem,3vw,2.15rem); }

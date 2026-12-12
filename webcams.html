@@ -8,7 +8,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/lucide@latest"></script>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
@@ -20,22 +20,27 @@
     <header class="sticky top-0 z-40 border-b border-white/10 bg-[#060913]/85 backdrop-blur-xl">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
             <a href="index.html" class="flex items-center gap-3 text-white" aria-label="Cuaderno Boreal, ir al pronóstico">
-                <span class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400 via-cyan-500 to-purple-600 p-0.5 shadow-lg shadow-emerald-500/20 aurora-glow">
-                    <span class="w-full h-full bg-[#060913] rounded-[10px] flex items-center justify-center">
-                        <i data-lucide="sparkles" class="w-5 h-5 text-emerald-400"></i>
-                    </span>
-                </span>
-                <span class="brand-lockup"><strong>CUADERNO <i>BOREAL</i></strong><small>Observatorio de auroras · Norte de Noruega</small></span>
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400 via-cyan-500 to-purple-600 p-0.5 shadow-lg shadow-emerald-500/20 aurora-glow">
+                    <div class="w-full h-full bg-[#060913] rounded-[10px] flex items-center justify-center">
+                        <i data-lucide="compass" class="w-5 h-5 text-emerald-400"></i>
+                    </div>
+                </div>
+                <div class="hidden sm:block leading-none">
+                    <p class="brand-name">CUADERNO <span>BOREAL</span></p>
+                    <p class="brand-tagline">Observatorio de auroras · Norte de Noruega</p>
+                </div>
             </a>
-            <nav class="flex gap-2" aria-label="Secciones principales">
+        </div>
+        <nav class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 border-t border-white/5 flex gap-2" aria-label="Secciones principales">
+            <div class="flex gap-2">
                 <a class="nav-link" href="index.html">
                     Pronóstico
                 </a>
                 <a class="nav-link is-active" href="webcams.html" aria-current="page">
-                    Cámaras en directo
+                    Webcams
                 </a>
-            </nav>
-        </div>
+            </div>
+        </nav>
     </header>
 
     <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6 space-y-6">
