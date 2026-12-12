@@ -129,10 +129,12 @@ let state = {
         currentKpTime: null,
         currentKpStatus: 'fallback',
         maxKp24h: 3.0,
-        bz: -2.1,
-        bt: 5.4,
-        windSpeed: 420,
-        density: 4.8,
+        bz: null,
+        bt: null,
+        windSpeed: null,
+        density: null,
+        magTime: null,
+        windTime: null,
         kpForecast: [],
         ovationGrid: null
     },
@@ -175,7 +177,7 @@ function useDeviceGps() {
             showToast('Ubicación GPS detectada. Rutas de Apple Maps calculadas desde tu posición.');
         },
         (err) => {
-            label.textContent = 'Mi GPS';
+            label.textContent = 'Mi ubicación';
             showToast('No se pudo obtener el GPS; usando la ubicación seleccionada como origen.');
         },
         { enableHighAccuracy: true, timeout: 8000 }
@@ -195,8 +197,7 @@ function parseNoaaKpForecast(data) {
         const status = Array.isArray(row) ? row[2] : row?.observed;
         if (typeof timeTag !== 'string') return [];
 
-        const isoTime = timeTag.replace(' ', 'T');
-        const time = new Date(/[zZ]|[+-]\d{2}:?\d{2}$/.test(isoTime) ? isoTime : `${isoTime}Z`);
+        const time = parseNoaaTimestamp(timeTag);
         const kp = Number.parseFloat(kpValue);
         return Number.isFinite(time.getTime()) && Number.isFinite(kp)
             ? [{ time, kp, status: typeof status === 'string' ? status.toLowerCase() : 'unknown' }]
@@ -237,8 +238,8 @@ async function fetchNoaaSpaceWeather() {
     try {
         const [kpRes, magRes, windRes] = await Promise.allSettled([
             fetch('https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json'),
-            fetch('https://services.swpc.noaa.gov/products/solar-wind/mag-1-day.json'),
-            fetch('https://services.swpc.noaa.gov/products/solar-wind/plasma-1-day.json')
+            fetch('https://services.swpc.noaa.gov/json/rtsw/rtsw_mag_1m.json'),
+            fetch('https://services.swpc.noaa.gov/json/rtsw/rtsw_wind_1m.json')
         ]);
 
         let parsedForecast = [];
@@ -272,6 +273,7 @@ async function fetchNoaaSpaceWeather() {
                 : state.spaceWeather.currentKp;
             state.spaceWeather.maxKp24h = Number(maxVal.toFixed(1));
         } else {
+            state.spaceWeather.kpForecast = [];
             state.spaceWeather.currentKp = 2.4;
             state.spaceWeather.currentKpTime = null;
             state.spaceWeather.currentKpStatus = 'fallback';
@@ -280,34 +282,74 @@ async function fetchNoaaSpaceWeather() {
 
         if (magRes.status === 'fulfilled' && magRes.value.ok) {
             const magJson = await magRes.value.json();
-            const magRows = Array.isArray(magJson) ? magJson.slice(1) : [];
-            for (let i = magRows.length - 1; i >= 0; i--) {
-                const bzVal = parseFloat(magRows[i][3]);
-                const btVal = parseFloat(magRows[i][6]);
-                if (!isNaN(bzVal)) {
-                    state.spaceWeather.bz = Number(bzVal.toFixed(1));
-                    state.spaceWeather.bt = !isNaN(btVal) ? Number(btVal.toFixed(1)) : Number(Math.abs(bzVal * 1.2).toFixed(1));
-                    break;
-                }
+            const magRows = normalizeNoaaRows(magJson, ['time_tag', 'bx_gsm', 'by_gsm', 'bz_gsm', 'lon_gsm', 'lat_gsm', 'bt']);
+            const sample = [...magRows].reverse().find(row => {
+                const bz = row.bz_gsm ?? row[3];
+                const value = Number(bz);
+                return isNoaaActiveRow(row) && bz != null && Number.isFinite(value) && value >= -100 && value <= 100;
+            });
+            if (sample) {
+                const bzVal = Number(sample.bz_gsm ?? sample[3]);
+                const btRaw = sample.bt ?? sample[6];
+                const btVal = btRaw == null ? NaN : Number(btRaw);
+                state.spaceWeather.bz = Number(bzVal.toFixed(1));
+                state.spaceWeather.bt = Number.isFinite(btVal) ? Number(btVal.toFixed(1)) : Number(Math.abs(bzVal * 1.2).toFixed(1));
+                const sampleTime = parseNoaaTimestamp(sample.time_tag ?? sample[0]);
+                state.spaceWeather.magTime = Number.isFinite(sampleTime.getTime()) ? sampleTime : null;
             }
         }
 
         if (windRes.status === 'fulfilled' && windRes.value.ok) {
             const windJson = await windRes.value.json();
-            const windRows = Array.isArray(windJson) ? windJson.slice(1) : [];
-            for (let i = windRows.length - 1; i >= 0; i--) {
-                const speedVal = parseFloat(windRows[i][2]);
-                const densVal = parseFloat(windRows[i][1]);
-                if (!isNaN(speedVal) && speedVal > 100) {
-                    state.spaceWeather.windSpeed = Math.round(speedVal);
-                    state.spaceWeather.density = !isNaN(densVal) ? Number(densVal.toFixed(1)) : 5.0;
-                    break;
-                }
+            const windRows = normalizeNoaaRows(windJson, ['time_tag', 'proton_density', 'proton_speed', 'proton_temperature']);
+            const sample = [...windRows].reverse().find(row => {
+                const speed = Number(row.proton_speed ?? row[2]);
+                const densityRaw = row.proton_density ?? row[1];
+                const density = densityRaw == null ? NaN : Number(densityRaw);
+                return isNoaaActiveRow(row) && Number.isFinite(speed) && speed >= 100 && speed <= 2000
+                    && (densityRaw == null || Number.isFinite(density) && density >= 0 && density <= 200);
+            });
+            if (sample) {
+                const speedVal = Number(sample.proton_speed ?? sample[2]);
+                const densityRaw = sample.proton_density ?? sample[1];
+                const densVal = densityRaw == null ? NaN : Number(densityRaw);
+                state.spaceWeather.windSpeed = Math.round(speedVal);
+                state.spaceWeather.density = Number.isFinite(densVal) ? Number(densVal.toFixed(1)) : null;
+                const sampleTime = parseNoaaTimestamp(sample.time_tag ?? sample[0]);
+                state.spaceWeather.windTime = Number.isFinite(sampleTime.getTime()) ? sampleTime : null;
             }
         }
     } catch (e) {
         console.warn('NOAA SWPC fallback:', e);
     }
+}
+
+function normalizeNoaaRows(data, legacyHeaders = []) {
+    if (!Array.isArray(data)) return [];
+    if (!Array.isArray(data[0])) return data.filter(row => row && typeof row === 'object');
+    const headers = data[0].map((header, index) => String(header || legacyHeaders[index] || index));
+    return data.slice(1).map(row => Object.assign(
+        Object.fromEntries(headers.map((header, index) => [header, row[index]])),
+        row
+    ));
+}
+
+function parseNoaaTimestamp(value) {
+    if (typeof value !== 'string') return new Date(NaN);
+    const iso = value.trim().replace(' ', 'T');
+    return new Date(/[zZ]|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`);
+}
+
+function isNoaaActiveRow(row) {
+    return row.active !== false && row.active !== 'false';
+}
+
+function formatL1SampleTime(sampleTime) {
+    if (!(sampleTime instanceof Date) || !Number.isFinite(sampleTime.getTime())) return 'hora no disponible';
+    return new Intl.DateTimeFormat('es-ES', {
+        timeZone: 'Europe/Oslo',
+        day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    }).format(sampleTime);
 }
 
 async function fetchAllSpotsWeather() {
@@ -339,6 +381,8 @@ async function fetchSpotWeatherPair(spot) {
 async function fetchMetNorwaySeries(spot) {
     const url = `https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=${spot.lat.toFixed(4)}&lon=${spot.lon.toFixed(4)}`;
     const res = await fetch(url, {
+        // Browsers forbid setting User-Agent. Deployments using a server proxy should
+        // identify this application in User-Agent, as required by MET Norway.
         headers: {
             'Accept': 'application/json'
         }
@@ -357,12 +401,19 @@ async function fetchMetNorwaySeries(spot) {
         const next6h = entry.data?.next_6_hours?.details || {};
 
         const totalCloud = Math.round(details.cloud_area_fraction ?? 35);
-        const cloudLow = Math.round(details.cloud_area_fraction_low ?? Math.min(100, Math.round(totalCloud * 0.72)));
-        const cloudMid = Math.round(details.cloud_area_fraction_medium ?? Math.min(100, Math.round(totalCloud * 0.45)));
-        const cloudHigh = Math.round(details.cloud_area_fraction_high ?? Math.min(100, Math.round(totalCloud * 0.35)));
+        const hasCloudLayers = [
+            details.cloud_area_fraction_low,
+            details.cloud_area_fraction_medium,
+            details.cloud_area_fraction_high
+        ].every(value => value != null && Number.isFinite(Number(value)));
+        const cloudLow = Math.round(details.cloud_area_fraction_low ?? totalCloud);
+        const cloudMid = Math.round(details.cloud_area_fraction_medium ?? 0);
+        const cloudHigh = Math.round(details.cloud_area_fraction_high ?? 0);
 
         return {
             dateObj,
+            cloudTotal: totalCloud,
+            cloudLayersAvailable: hasCloudLayers,
             cloudLow,
             cloudMid,
             cloudHigh,
@@ -378,8 +429,8 @@ async function fetchOpenMeteoSeries(spot) {
     const params = new URLSearchParams({
         latitude: spot.lat.toFixed(4),
         longitude: spot.lon.toFixed(4),
-        hourly: 'cloud_cover_low,cloud_cover_mid,cloud_cover_high,temperature_2m,wind_speed_10m,precipitation',
-        timezone: 'Europe/Oslo',
+        hourly: 'cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,temperature_2m,wind_speed_10m,precipitation',
+        timezone: 'UTC',
         forecast_days: '3'
     });
     const res = await fetch(`https://api.open-meteo.com/v1/forecast?${params.toString()}`);
@@ -389,12 +440,16 @@ async function fetchOpenMeteoSeries(spot) {
     if (!h || !Array.isArray(h.time)) throw new Error('Open-Meteo hourly missing');
 
     return h.time.slice(0, 72).map((isoStr, idx) => {
-        const dateObj = new Date(isoStr);
+        const dateObj = new Date(`${isoStr}Z`);
+        const layerValues = [h.cloud_cover_low?.[idx], h.cloud_cover_mid?.[idx], h.cloud_cover_high?.[idx]];
+        const hasCloudLayers = layerValues.every(value => value != null && Number.isFinite(Number(value)));
         return {
             dateObj,
-            cloudLow: Math.round(h.cloud_cover_low?.[idx] ?? 30),
-            cloudMid: Math.round(h.cloud_cover_mid?.[idx] ?? 20),
-            cloudHigh: Math.round(h.cloud_cover_high?.[idx] ?? 20),
+            cloudTotal: Math.round(h.cloud_cover?.[idx] ?? 35),
+            cloudLayersAvailable: hasCloudLayers,
+            cloudLow: Math.round(h.cloud_cover_low?.[idx] ?? h.cloud_cover?.[idx] ?? 35),
+            cloudMid: Math.round(h.cloud_cover_mid?.[idx] ?? 0),
+            cloudHigh: Math.round(h.cloud_cover_high?.[idx] ?? 0),
             temp: Number((h.temperature_2m?.[idx] ?? -2).toFixed(1)),
             windSpeed: Number(((h.wind_speed_10m?.[idx] ?? 14) / 3.6).toFixed(1)),
             precip: Number((h.precipitation?.[idx] ?? 0).toFixed(1)),
@@ -417,6 +472,8 @@ function buildSyntheticWeatherSeries(spot) {
 
         list.push({
             dateObj,
+            cloudTotal: Math.round((cloudLow + cloudMid + cloudHigh) / 3),
+            cloudLayersAvailable: true,
             cloudLow,
             cloudMid,
             cloudHigh,
@@ -571,7 +628,9 @@ try {
         const isHeavy = ['large', 'very_large'].includes(msg?.trafficImpact)
             || /kolonnekjøring|convoy|rasfare|avalanche|sterk vind|high wind/i.test(combinedNo);
         const severity = isClosed ? 'blocked' : (isHeavy ? 'warning' : 'info');
-        const penaltyMinutes = isClosed ? 999 : (isHeavy ? 14 : 5);
+        const roadState = isClosed ? 'Corte' : /kolonnekjøring|convoy/i.test(combinedNo) ? 'Convoy'
+            : /glatt|is på|icy|slippery/i.test(combinedNo) ? 'Hielo'
+            : /vind|wind/i.test(combinedNo) ? 'Viento' : isTunnel ? 'Túnel' : isHeavy ? 'Precaución' : 'Aviso';
 
         return {
             id: msg?.id || `veg-live-${index}`,
@@ -582,7 +641,7 @@ try {
             lon,
             coordinates,
             severity,
-            penaltyMinutes,
+            roadState,
             rawNo: combinedNo,
             esText: isTunnel && isClosed
                 ? `TÚNEL CORTADO (${tunnelName || titleNo}): ${translatedEs}`
@@ -601,87 +660,35 @@ try {
 }
     }
 
-    function distanceToSegmentKm(pointLon, pointLat, startLon, startLat, endLon, endLat) {
-const toRad = (deg) => deg * Math.PI / 180;
-const meanLatRad = toRad((startLat + endLat) / 2);
-const kx = 111.32 * Math.cos(meanLatRad);
-const ky = 110.574;
-
-const x0 = pointLon * kx, y0 = pointLat * ky;
-const x1 = startLon * kx, y1 = startLat * ky;
-const x2 = endLon * kx, y2 = endLat * ky;
-
-const dx = x2 - x1;
-const dy = y2 - y1;
-const lenSq = dx * dx + dy * dy;
-
-if (lenSq === 0) {
-    return Math.hypot(x0 - x1, y0 - y1);
-}
-
-const t = Math.max(0, Math.min(1, ((x0 - x1) * dx + (y0 - y1) * dy) / lenSq));
-const projX = x1 + t * dx;
-const projY = y1 + t * dy;
-return Math.hypot(x0 - projX, y0 - projY);
-    }
-
-    function evaluateVegvesenRouteAdvisories(originLat, originLon, destLat, destLon) {
-const advisories = state.vegvesenAdvisories?.items || [];
-if (advisories.length === 0) {
+    function evaluateVegvesenRouteAdvisories(originLat, originLon, destLat, destLon, routeWaypoints = []) {
+    const advisories = state.vegvesenAdvisories?.items || [];
+    const available = Boolean(state.vegvesenAdvisories?.loaded && !state.vegvesenAdvisories?.error);
+    // No routing polyline is supplied by the current app. Use endpoint proximity only;
+    // callers may pass real route waypoints later, without pretending a geodesic is a road.
+    const anchors = [{ lat: originLat, lon: originLon }, ...routeWaypoints, { lat: destLat, lon: destLon }];
+    const radiusKm = routeWaypoints.length ? 6 : 12;
+    const relevant = advisories.filter(adv => {
+        const points = adv.coordinates?.length ? adv.coordinates : [[adv.lon, adv.lat]];
+        return points.some(([lon, lat]) => anchors.some(anchor =>
+            haversineKm(lat, lon, anchor.lat, anchor.lon) <= radiusKm));
+    });
+    const blockedItems = relevant.filter(item => item.severity === 'blocked');
+    const closedTunnels = blockedItems.filter(item => item.isTunnel)
+        .map(item => item.tunnelName || item.corridor || 'Túnel');
+    const statusLabels = [...new Set(relevant.map(item => item.roadState).filter(Boolean))];
     return {
-        extraMinutes: 0,
-        blocked: false,
-        closedTunnels: [],
-        available: Boolean(state.vegvesenAdvisories?.loaded && !state.vegvesenAdvisories?.error),
-        translatedSummaryEs: state.vegvesenAdvisories?.error || 'Sin avisos activos de Vegvesen detectados cerca del trayecto estimado.',
-        matchedAdvisoriesEs: []
+        extraMinutes: 0, // Advisory delay is not predictable from message severity.
+        // Endpoint matches alone cannot prove a closure lies on the selected road.
+        blocked: routeWaypoints.length > 0 && blockedItems.length > 0,
+        closedTunnels,
+        available,
+        roadStates: statusLabels,
+        translatedSummaryEs: relevant.length
+            ? `${statusLabels.length ? `Estado: ${statusLabels.join(', ')} · ` : ''}${relevant.map(item => item.esText).join(' · ')}`
+            : (available ? 'Sin avisos activos cerca del origen o destino. No se ha comprobado el trazado exacto.' : state.vegvesenAdvisories?.error || 'Avisos de carretera no disponibles.'),
+        matchedAdvisoriesEs: relevant.map(item => item.esText)
     };
 }
-
-// Match live Vegvesen advisories near the estimated origin-to-destination corridor.
-const relevant = advisories.filter(adv => {
-    const coordinates = adv.coordinates?.length
-        ? adv.coordinates
-        : [[adv.lon, adv.lat]];
-    return coordinates.some(([lon, lat]) => distanceToSegmentKm(
-        lon, lat,
-        originLon, originLat,
-        destLon, destLat
-    ) <= 8);
-});
-
-if (relevant.length === 0) {
-    return {
-        extraMinutes: 0,
-        blocked: false,
-        closedTunnels: [],
-        available: true,
-        translatedSummaryEs: 'Sin avisos activos de Vegvesen detectados cerca del trayecto estimado.',
-        matchedAdvisoriesEs: []
-    };
-}
-
-const blockedItems = relevant.filter(a => a.severity === 'blocked');
-const closedTunnels = blockedItems
-    .filter(a => a.isTunnel || /tunnel/i.test(a.rawNo))
-    .map(a => a.tunnelName || a.corridor || 'Túnel en ruta');
-const blocked = blockedItems.length > 0;
-const extraMinutes = blocked
-    ? 999
-    : relevant.reduce((sum, a) => sum + (a.penaltyMinutes || 0), 0);
-
-const matchedAdvisoriesEs = relevant.map(a => a.esText);
-const translatedSummaryEs = matchedAdvisoriesEs.join(' · ');
-
-return {
-    extraMinutes,
-    blocked,
-    closedTunnels,
-    available: true,
-    translatedSummaryEs,
-    matchedAdvisoriesEs
-};
-    }
 
     // ==========================================
     // 4. ASTRONOMICAL & AURORA SCORING ENGINE
@@ -689,28 +696,80 @@ return {
 // 4. ASTRONOMICAL & AURORA SCORING ENGINE
 // ==========================================
 function getSolarState(dateObj, lat, lon) {
-    const dayOfYear = Math.floor((dateObj - new Date(Date.UTC(dateObj.getUTCFullYear(), 0, 0))) / 86400000);
-    const utcHours = dateObj.getUTCHours() + dateObj.getUTCMinutes() / 60;
-    const solarTime = (utcHours + lon / 15 + 24) % 24;
-    const hourAngleRad = ((solarTime - 12) * 15) * Math.PI / 180;
+    const utcMidnight = Date.UTC(dateObj.getUTCFullYear(), dateObj.getUTCMonth(), dateObj.getUTCDate());
+    const yearStartUtc = Date.UTC(dateObj.getUTCFullYear(), 0, 1);
+    const nextYearStartUtc = Date.UTC(dateObj.getUTCFullYear() + 1, 0, 1);
 
-    const declinationRad = (23.44 * Math.PI / 180) * Math.sin((2 * Math.PI / 365) * (dayOfYear - 81));
+    const dayOfYear = Math.floor((utcMidnight - yearStartUtc) / 86400000) + 1;
+    const daysInYear = Math.round((nextYearStartUtc - yearStartUtc) / 86400000);
+    const utcHours = dateObj.getUTCHours() + dateObj.getUTCMinutes() / 60 + dateObj.getUTCSeconds() / 3600;
+
+    // Aproximación NOAA del año fraccional y ecuación del tiempo (~1° de precisión)
+    const gamma = (2 * Math.PI / daysInYear) * (dayOfYear - 1 + (utcHours - 12) / 24);
+    const equationOfTime = 229.18 * (
+        0.000075 +
+        0.001868 * Math.cos(gamma) -
+        0.032077 * Math.sin(gamma) -
+        0.014615 * Math.cos(2 * gamma) -
+        0.040849 * Math.sin(2 * gamma)
+    );
+    const declinationRad = (
+        0.006918 -
+        0.399912 * Math.cos(gamma) +
+        0.070257 * Math.sin(gamma) -
+        0.006758 * Math.cos(2 * gamma) +
+        0.000907 * Math.sin(2 * gamma) -
+        0.002697 * Math.cos(3 * gamma) +
+        0.001480 * Math.sin(3 * gamma)
+    );
+
+    const trueSolarMinutes = (((utcHours * 60 + equationOfTime + 4 * lon) % 1440) + 1440) % 1440;
+    const hourAngleRad = ((trueSolarMinutes / 4) - 180) * Math.PI / 180;
     const latRad = lat * Math.PI / 180;
 
-    const sinAlt = Math.sin(latRad) * Math.sin(declinationRad) +
-                   Math.cos(latRad) * Math.cos(declinationRad) * Math.cos(hourAngleRad);
+    const sinAlt =
+        Math.sin(latRad) * Math.sin(declinationRad) +
+        Math.cos(latRad) * Math.cos(declinationRad) * Math.cos(hourAngleRad);
     const altitudeDeg = Math.asin(Math.max(-1, Math.min(1, sinAlt))) * 180 / Math.PI;
 
+    // Factor de oscuridad (0 = día/demasiado claro, 1 = noche astronómica plena)
+    let darknessFactor = 0;
+    let phaseLabel = 'Noche Astronómica';
+    let isDarkEnough = true;
+
     if (altitudeDeg > 0) {
-        return { altitudeDeg, isDarkEnough: false, phaseLabel: 'Luz Diurna' };
+        darknessFactor = 0;
+        isDarkEnough = false;
+        phaseLabel = 'Luz Diurna';
+    } else if (altitudeDeg > -6) {
+        // Crepúsculo civil: prácticamente sin visibilidad de auroras débiles
+        darknessFactor = Math.max(0, Math.min(0.15, ((-altitudeDeg) / 6) * 0.15));
+        isDarkEnough = false;
+        phaseLabel = 'Crepúsculo Civil';
+    } else if (altitudeDeg > -12) {
+        // Crepúsculo náutico: transición de 0.15 a 0.75
+        const t = (-altitudeDeg - 6) / 6;
+        darknessFactor = 0.15 + t * 0.60;
+        isDarkEnough = true;
+        phaseLabel = 'Crepúsculo Náutico';
+    } else if (altitudeDeg > -18) {
+        // Crepúsculo astronómico: transición de 0.75 a 1.0
+        const t = (-altitudeDeg - 12) / 6;
+        darknessFactor = 0.75 + t * 0.25;
+        isDarkEnough = true;
+        phaseLabel = 'Crepúsculo Astronómico';
+    } else {
+        darknessFactor = 1;
+        isDarkEnough = true;
+        phaseLabel = 'Noche Astronómica';
     }
-    if (altitudeDeg > -6) {
-        return { altitudeDeg, isDarkEnough: false, phaseLabel: 'Crepúsculo Civil' };
-    }
-    if (altitudeDeg > -12) {
-        return { altitudeDeg, isDarkEnough: true, phaseLabel: 'Crepúsculo Náutico' };
-    }
-    return { altitudeDeg, isDarkEnough: true, phaseLabel: 'Noche Astronómica' };
+
+    return {
+        altitudeDeg: Number(altitudeDeg.toFixed(2)),
+        darknessFactor: Number(darknessFactor.toFixed(3)),
+        isDarkEnough,
+        phaseLabel
+    };
 }
 
 function getLunarState(dateObj) {
@@ -740,7 +799,7 @@ function getLunarState(dateObj) {
 function getKpAtTime(dateObj) {
     const forecast = state.spaceWeather.kpForecast;
     if (!forecast || forecast.length === 0) {
-        return state.spaceWeather.currentKp || 2.3;
+        return Number.isFinite(state.spaceWeather.currentKp) ? state.spaceWeather.currentKp : 2.3;
     }
     const targetMs = dateObj.getTime();
     let best = forecast[0];
@@ -755,41 +814,191 @@ function getKpAtTime(dateObj) {
     return best.kp;
 }
 
-function calculateOvationProbability(lat, kp, bz) {
-    // Tromsø (~69.6°N) and Lofoten (~68.1°N) sit right near the nominal auroral oval (~67°-69°N)
-    const latDiff = Math.abs(lat - 68.2);
-    const ovalFactor = Math.max(0.25, 1.15 - latDiff * 0.14);
-    const kpFactor = Math.min(1.0, (kp + 1.2) / 5.5);
-    const bzBonus = bz < -3 ? Math.min(25, Math.abs(bz) * 2.2) : 0;
-    return Math.max(5, Math.min(98, Math.round(kpFactor * ovalFactor * 72 + bzBonus)));
+const clamp01 = value => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
+const smoothstep = (edge0, edge1, value) => {
+    const t = clamp01((value - edge0) / (edge1 - edge0));
+    return t * t * (3 - 2 * t);
+};
+
+function getGeomagneticLatitude(lat, lon) {
+    // Centered-dipole approximation from NOAA WMM2025 (pole: 80.85°N, 72.76°W).
+    // This is a practical regional proxy, not a full AACGM/IGRF coordinate transform.
+    const poleLat = 80.85 * Math.PI / 180;
+    const poleLon = -72.76 * Math.PI / 180;
+    const pointLat = lat * Math.PI / 180;
+    const deltaLon = (lon * Math.PI / 180) - poleLon;
+    const sinMagLat = Math.sin(pointLat) * Math.sin(poleLat)
+        + Math.cos(pointLat) * Math.cos(poleLat) * Math.cos(deltaLon);
+    return Math.asin(Math.max(-1, Math.min(1, sinMagLat))) * 180 / Math.PI;
 }
 
-function calculateAuroraViewingScore(hourEntry, kp, isNearNow, ovationProb) {
-    const effectiveBz = isNearNow ? state.spaceWeather.bz : 0;
-    const isDark = hourEntry?.solar?.isDarkEnough ?? true;
+function getL1SampleQuality(sampleTime, now = Date.now()) {
+    if (!(sampleTime instanceof Date) || !Number.isFinite(sampleTime.getTime())) return { ageMinutes: Infinity, weight: 0 };
+    const ageMinutes = (now - sampleTime.getTime()) / 60000;
+    if (ageMinutes < -5) return { ageMinutes, weight: 0 };
+    // Full weight through 30 min, then taper to zero at 45 min.
+    return { ageMinutes: Math.max(0, ageMinutes), weight: ageMinutes <= 30 ? 1 : ageMinutes >= 45 ? 0 : (45 - ageMinutes) / 15 };
+}
 
-    if (!isDark) {
-        const partial = hourEntry?.solar?.phaseLabel === 'Crepúsculo Civil' ? 8 : 2;
-        return { score: partial, reason: hourEntry?.solar?.phaseLabel || 'Luz diurna' };
+function getL1Freshness(now = Date.now()) {
+    const mag = getL1SampleQuality(state.spaceWeather.magTime, now);
+    const wind = getL1SampleQuality(state.spaceWeather.windTime, now);
+    const aligned = Math.abs(mag.ageMinutes - wind.ageMinutes) <= 15;
+    return { weight: aligned ? Math.min(mag.weight, wind.weight) : 0, mag, wind, aligned };
+}
+
+function hasFreshL1Data(now = Date.now()) {
+    return getL1Freshness(now).weight > 0;
+}
+
+function getActivityFactor(dateObj, now = Date.now()) {
+    const leadMs = dateObj.getTime() - now;
+    const isNowcastWindow = leadMs >= -15 * 60 * 1000 && leadMs <= 60 * 60 * 1000;
+    const freshness = getL1Freshness(now);
+    const kp = getKpAtTime(dateObj);
+    const forecastValue = clamp01(0.25 + 0.75 * Math.pow(clamp01(kp / 9), 0.85));
+    if (!isNowcastWindow || freshness.weight <= 0) return {
+        value: forecastValue,
+        mode: state.spaceWeather.kpForecast.length > 0 ? 'forecast' : 'fallback',
+        kp, dynamicPressure: null, l1Weight: 0, l1AgeMinutes: null
+    };
+
+    const { bz, windSpeed, density } = state.spaceWeather;
+    const southwardBz = bz >= 0 ? 0.06 : 0.06 + 0.94 * Math.pow(clamp01(-bz / 10), 0.8);
+    const speedFactor = 0.55 + 0.45 * smoothstep(300, 600, windSpeed);
+    const dynamicPressure = Number.isFinite(density) ? 1.6726e-6 * density * windSpeed * windSpeed : null;
+    const pressureFactor = dynamicPressure == null ? 1 : 0.85 + 0.15 * clamp01(dynamicPressure / 4);
+    const l1Value = clamp01(southwardBz * speedFactor * pressureFactor);
+    const l1AgeMinutes = Math.max(freshness.mag.ageMinutes, freshness.wind.ageMinutes);
+    return {
+        value: clamp01(l1Value * freshness.weight + forecastValue * (1 - freshness.weight)),
+        mode: freshness.weight < 1 ? 'nowcast-degraded' : 'nowcast',
+        kp, dynamicPressure, l1Weight: freshness.weight, l1AgeMinutes
+    };
+}
+
+function calculateOvalFactor(spot, kp, geomagneticLatitude = getGeomagneticLatitude(spot.lat, spot.lon)) {
+    // NOAA's approximate Kp relation moves the equatorward boundary from ~66° at Kp 0
+    // toward ~48° at Kp 9. Keep a 7° transition for the oval's visible width.
+    const equatorwardEdge = 66 - 2 * Math.max(0, Math.min(9, kp));
+    const entryFactor = smoothstep(equatorwardEdge - 7, equatorwardEdge, geomagneticLatitude);
+    // At very high magnetic latitudes the oval is less likely to sit directly overhead.
+    const polarPenalty = 1 - 0.25 * smoothstep(78, 84, geomagneticLatitude);
+    return { value: clamp01(entryFactor * polarPenalty), geomagneticLatitude, equatorwardEdge };
+}
+
+function calculateCloudFactor(weather) {
+    const percent = value => Math.max(0, Math.min(100, Number.isFinite(Number(value)) ? Number(value) : 0)) / 100;
+    if (weather?.cloudLayersAvailable) {
+        const low = percent(weather.cloudLow);
+        const medium = percent(weather.cloudMid);
+        const high = percent(weather.cloudHigh);
+        // Low clouds fully obscure; mid clouds strongly attenuate; thin high cirrus only partly attenuates.
+        return clamp01((1 - low) * (1 - 0.8 * medium) * (1 - 0.3 * high));
     }
 
-    const low = hourEntry?.cloudLow ?? 30;
-    const mid = hourEntry?.cloudMid ?? 20;
-    const high = hourEntry?.cloudHigh ?? 20;
+    const total = percent(weather?.cloudTotal ?? weather?.cloudLow ?? 35);
+    // A nonlinear clear-sky curve drives near-zero visibility for a fully overcast sky.
+    return clamp01(Math.pow(1 - total, 1.35));
+}
 
-    // Low clouds block heavily; high thin cirrus lets bright auroras pass through
-    const effectiveCloudObscuration = Math.min(
-        100,
-        low * 0.92 + mid * 0.42 + high * (kp >= 4 ? 0.12 : 0.24)
-    );
-    const clearSkyFactor = Math.max(0.05, 1 - effectiveCloudObscuration / 100);
-    const moonIllumination = getLunarState(hourEntry?.dateObj || new Date()).illumination;
-    const moonContrastFactor = 1 - (moonIllumination / 100) * 0.12;
+function calculateDarknessFactor(solar, dateObj, activity) {
+    const suppliedDarkness = solar?.darknessFactor == null ? NaN : Number(solar.darknessFactor);
+    const altitude = Number(solar?.altitudeDeg);
+    const astronomicalDarkness = Number.isFinite(suppliedDarkness)
+        ? clamp01(suppliedDarkness)
+        : (Number.isFinite(altitude) ? smoothstep(-10, -18, altitude) : 0);
+    const moonIllumination = getLunarState(dateObj).illumination / 100;
+    // Full moon costs at most 25% when activity is weak; strong aurora reduces that cost.
+    const lunarPenalty = 0.25 * Math.pow(moonIllumination, 1.4) * (1 - 0.72 * activity);
+    return clamp01(astronomicalDarkness * (1 - lunarPenalty));
+}
 
-    const activityScore = Math.min(100, Math.max(25, kp * 18 + (ovationProb * 0.35) + (effectiveBz < -2 ? Math.abs(effectiveBz) * 2.5 : 0)));
-    const score = Math.max(2, Math.min(99, Math.round(activityScore * clearSkyFactor * moonContrastFactor)));
+function calculateAuroraViewingScore(spot, weather, now = Date.now()) {
+    const dateObj = weather?.dateObj instanceof Date ? weather.dateObj : new Date(now);
+    const activity = getActivityFactor(dateObj, now);
+    const kpForOval = activity.mode.startsWith('nowcast')
+        ? Math.max(activity.kp, clamp01((activity.value - 0.25) / 0.75) * 9)
+        : activity.kp;
+    const oval = calculateOvalFactor(spot, kpForOval);
+    const clouds = calculateCloudFactor(weather);
+    const darkness = calculateDarknessFactor(weather?.solar || getSolarState(dateObj, spot.lat, spot.lon), dateObj, activity.value);
+    const score = Math.max(0, Math.min(100, Math.round(100 * activity.value * oval.value * clouds * darkness)));
 
-    return { score, reason: low <= 25 ? 'Cielo despejado' : low <= 60 ? 'Nubes parciales' : 'Cubierto por nubes bajas' };
+    let reason = 'Las condiciones son mixtas.';
+    if (darkness < 0.05) reason = 'Hay demasiada luz solar para observar auroras.';
+    else if (clouds < 0.25) {
+        const cloudText = weather?.cloudLayersAvailable
+            ? `${weather.cloudLow}% de nubes bajas${weather.cloudMid >= 50 ? ` y ${weather.cloudMid}% de medias` : ''}`
+            : `${Math.round(weather?.cloudTotal ?? weather?.cloudLow ?? 0)}% de nubosidad`;
+        reason = `${activity.value >= 0.65 ? 'Hay alta actividad solar, pero' : 'Aunque puede haber aurora,'} el cielo está bloqueado por ${cloudText}.`;
+    } else if (oval.value < 0.25) reason = 'La ubicación queda fuera del borde probable del óvalo para esta actividad.';
+    else if (activity.value < 0.25) reason = activity.mode.startsWith('nowcast')
+        ? 'El viento solar llega con Bz norte o poco acoplamiento.'
+        : 'La actividad geomagnética prevista es baja.';
+    else if (clouds >= 0.65 && darkness >= 0.65) reason = 'El cielo está bastante despejado y oscuro; la actividad decide el resultado.';
+    else if (darkness < 0.65) reason = `La oscuridad todavía es limitada (${weather?.solar?.phaseLabel || 'crepúsculo'}).`;
+    else if (clouds < 0.65) reason = 'La nubosidad reduce las opciones de observación.';
+
+    return {
+        score,
+        reason,
+        mode: activity.mode,
+        factors: {
+            activity: activity.value,
+            oval: oval.value,
+            clouds,
+            darkness,
+            geomagneticLatitude: oval.geomagneticLatitude,
+            kp: activity.kp,
+            bz: activity.mode.startsWith('nowcast') ? state.spaceWeather.bz : null,
+            windSpeed: activity.mode.startsWith('nowcast') ? state.spaceWeather.windSpeed : null,
+            dynamicPressure: activity.dynamicPressure,
+            l1AgeMinutes: activity.l1AgeMinutes,
+            l1Weight: activity.l1Weight
+        }
+    };
+}
+
+function renderAuroraFactorBreakdown(result, weather) {
+    const factors = result.factors;
+    const definitions = [
+        { key: 'activity', value: factors.activity, ids: ['factorActivityValue', 'factorActivityBar', 'factorActivityStatus'] },
+        { key: 'oval', value: factors.oval, ids: ['factorOvalValue', 'factorOvalBar', 'factorOvalStatus'] },
+        { key: 'clouds', value: factors.clouds, ids: ['factorCloudsValue', 'factorCloudsBar', 'factorCloudsStatus'] },
+        { key: 'darkness', value: factors.darkness, ids: ['factorDarknessValue', 'factorDarknessBar', 'factorDarknessStatus'] }
+    ];
+    definitions.forEach(({ key, value, ids }) => {
+        const [valueId, barId, statusId] = ids;
+        const valueEl = document.getElementById(valueId);
+        const barEl = document.getElementById(barId);
+        const statusEl = document.getElementById(statusId);
+        const percent = Math.round(value * 100);
+        const status = value >= 0.65 ? 'Favorable' : value >= 0.3 ? 'Moderado' : 'Limitante';
+        const card = valueEl.closest('.aurora-factor');
+        valueEl.textContent = `${percent}%`;
+        barEl.style.width = `${percent}%`;
+        statusEl.textContent = key === 'activity'
+            ? `${status} · ${result.mode.startsWith('nowcast') ? `Bz ${factors.bz.toFixed(1)} · ${factors.windSpeed} km/s${result.mode === 'nowcast-degraded' ? ` · L1 ${Math.round(factors.l1AgeMinutes)} min` : ''}` : `Kp ${factors.kp.toFixed(1)}`}`
+            : key === 'oval'
+                ? `${status} · lat. geomag. ${factors.geomagneticLatitude.toFixed(1)}°`
+                : key === 'clouds'
+                    ? `${status} · ${weather.cloudLayersAvailable ? `bajas ${weather.cloudLow ?? 0}%` : `total ${weather.cloudTotal ?? weather.cloudLow ?? 0}%`}`
+                    : `${status} · ${weather.solar?.phaseLabel || 'sin dato solar'}`;
+        card.dataset.status = value >= 0.65 ? 'favorable' : value >= 0.3 ? 'moderate' : 'limiting';
+    });
+
+    document.getElementById('heroScoreMode').textContent = result.mode === 'nowcast'
+        ? 'Tiempo real · viento solar L1 · próximos 15–60 min'
+        : result.mode === 'nowcast-degraded'
+            ? `Nowcast degradado · L1 con ${Math.round(factors.l1AgeMinutes)} min · peso ${Math.round(factors.l1Weight * 100)}%`
+            : result.mode === 'forecast'
+            ? 'Previsión por horas · Kp NOAA + meteorología'
+            : 'Datos de respaldo · actividad estimada + meteorología';
+    const limiter = definitions.reduce((lowest, factor) => factor.value < lowest.value ? factor : lowest, definitions[0]);
+    const note = document.getElementById('heroLimitingFactor');
+    note.textContent = result.reason;
+    note.dataset.status = limiter.value >= 0.65 ? 'favorable' : limiter.value >= 0.3 ? 'moderate' : 'limiting';
 }
 
 function findStartIndex(series) {
@@ -817,8 +1026,7 @@ function renderDashboard() {
     const activeMaxKp = state.spaceWeather.maxKp24h;
     const activeBz = state.spaceWeather.bz;
     const activeWind = state.spaceWeather.windSpeed;
-    const ovationProb = calculateOvationProbability(spot.lat, activeKp, activeBz);
-    const viewing = calculateAuroraViewingScore(nowEntry, activeKp, true, ovationProb);
+    const viewing = calculateAuroraViewingScore(spot, nowEntry);
     const lunar = getLunarState(nowEntry.dateObj);
 
     // Hero Section
@@ -843,33 +1051,35 @@ function renderDashboard() {
     const headlineEl = document.getElementById('heroHeadline');
     const expEl = document.getElementById('heroExplanation');
 
-    if (!nowEntry.solar?.isDarkEnough) {
+    renderAuroraFactorBreakdown(viewing, nowEntry);
+
+    if (viewing.factors.darkness < 0.05) {
         badgeEl.innerHTML = `<i data-lucide="sun" class="w-3.5 h-3.5"></i><span>${nowEntry.solar?.phaseLabel || 'Luz Diurna'}</span>`;
         headlineEl.textContent = 'Aún hay demasiada claridad solar para ver auroras';
-        expEl.textContent = `${spot.tip} Revisa el pronóstico nocturno o la curva de 48h para planificar la salida.`;
+        expEl.textContent = `La noche aún no es suficientemente oscura en ${spot.name}.`;
+    } else if (viewing.factors.clouds < 0.15) {
+        badgeEl.innerHTML = `<i data-lucide="cloud-fog" class="w-3.5 h-3.5"></i><span>Cielo muy cubierto</span>`;
+        headlineEl.textContent = 'La nubosidad tapa casi todo el cielo';
+        expEl.textContent = `La nubosidad local limita la observación en ${spot.name}.`;
     } else if (viewing.score >= 65) {
         badgeEl.innerHTML = `<i data-lucide="sparkles" class="w-3.5 h-3.5"></i><span>Condiciones Excelentes</span>`;
         headlineEl.textContent = '¡Alta probabilidad de avistamiento ahora mismo!';
-        expEl.textContent = `Cielos favorables en ${spot.name} (${nowEntry.cloudLow}% nubes bajas) con Kp ${activeKp.toFixed(1)} y Bz ${activeBz.toFixed(1)} nT.`;
+        expEl.textContent = `Actividad geomagnética y condiciones del cielo combinadas para ${spot.name}.`;
     } else if (viewing.score >= 35) {
         badgeEl.innerHTML = `<i data-lucide="eye" class="w-3.5 h-3.5"></i><span>Posibilidad Moderada</span>`;
         headlineEl.textContent = 'Ventana prometedora con aperturas entre nubes';
-        expEl.textContent = `${viewing.reason} en ${spot.name}. Revisa el recomendador de rutas a ≤ 1h para buscar cielos más limpios.`;
+        expEl.textContent = `La oportunidad cambia con las nubes y la actividad solar en ${spot.name}.`;
     } else {
         badgeEl.innerHTML = `<i data-lucide="cloud-fog" class="w-3.5 h-3.5"></i><span>Visibilidad Limitada Ahora</span>`;
-        headlineEl.textContent = 'Nubes bajas o actividad débil en este momento';
-        expEl.textContent = `${spot.tip} Comprueba si hay una mejora cercana en ≤ 60 min en coche.`;
+        headlineEl.textContent = 'La probabilidad es baja en este momento';
+        expEl.textContent = `Comprueba el siguiente claro antes de desplazarte desde ${spot.name}.`;
     }
 
     // Find best window in next 24h
     let bestWindow = { score: viewing.score, dateObj: nowEntry.dateObj };
     for (let i = startIndex; i < Math.min(primaryList.length, startIndex + 24); i++) {
         const candidate = primaryList[i];
-        const candidateKp = getKpAtTime(candidate.dateObj);
-        const isNearNow = candidate.dateObj.getTime() - Date.now() < 3 * 3600000;
-        const candidateBz = isNearNow ? activeBz : 0;
-        const candidateActivity = calculateOvationProbability(spot.lat, candidateKp, candidateBz);
-        const sc = calculateAuroraViewingScore(candidate, candidateKp, isNearNow, candidateActivity).score;
+        const sc = calculateAuroraViewingScore(spot, candidate).score;
         if (sc > bestWindow.score) {
             bestWindow = { score: sc, dateObj: candidate.dateObj };
         }
@@ -879,7 +1089,7 @@ function renderDashboard() {
     document.getElementById('heroForecastUpdated').textContent = state.forecastUpdatedAt
         ? `Cálculo actualizado ${formatDayShort(state.forecastUpdatedAt)} ${formatHour(state.forecastUpdatedAt)} (hora de Noruega). La mejor franja es orientativa, no una hora garantizada.`
         : 'Esperando datos para actualizar la previsión.';
-    document.getElementById('heroOvationProb').textContent = `${ovationProb}/100`;
+    document.getElementById('heroOvationProb').textContent = `${Math.round(viewing.factors.activity * viewing.factors.oval * 100)}%`;
     document.getElementById('heroSunsetInfo').textContent = `${nowEntry.solar?.phaseLabel || 'Noche'} (${nowEntry.solar?.altitudeDeg?.toFixed(1) ?? '--'}°)`;
     document.getElementById('heroMoonInfo').textContent = `${lunar.illumination}% · ${lunar.phaseName}`;
 
@@ -893,17 +1103,48 @@ function renderDashboard() {
         : 'NOAA sin dato · valor de respaldo';
     document.getElementById('kpiKpSource').textContent = kpSourceText;
 
-    document.getElementById('kpiBzValue').textContent = `${activeBz > 0 ? '+' : ''}${activeBz.toFixed(1)} nT`;
-    document.getElementById('kpiWindSpeed').textContent = `${activeWind} km/s`;
+    const l1Freshness = getL1Freshness();
+    const liveL1Available = l1Freshness.weight >= 0.999;
+    const degradedL1Available = l1Freshness.weight > 0 && !liveL1Available;
+    const hasBzSample = Number.isFinite(activeBz);
+    const hasWindSample = Number.isFinite(activeWind);
+    const hasAnyL1Sample = hasBzSample || hasWindSample;
+    document.getElementById('kpiBzValue').textContent = hasBzSample
+        ? `${activeBz > 0 ? '+' : ''}${activeBz.toFixed(1)} nT`
+        : '-- nT';
+    document.getElementById('kpiWindSpeed').textContent = hasWindSample ? `${activeWind} km/s` : '-- km/s';
+    const dynamicPressure = hasWindSample && Number.isFinite(state.spaceWeather.density)
+        ? 1.6726e-6 * state.spaceWeather.density * activeWind * activeWind
+        : null;
+    const l1Timestamp = state.spaceWeather.magTime || state.spaceWeather.windTime;
+    const l1TimeLabel = formatL1SampleTime(l1Timestamp);
+    document.getElementById('kpiBzDesc').textContent = dynamicPressure == null
+        ? `${hasAnyL1Sample ? `Última muestra ${l1TimeLabel}` : 'L1 sin muestras disponibles'} · Densidad/presión no disponible.`
+        : `Densidad ${state.spaceWeather.density.toFixed(1)} p/cm³ · Presión ${dynamicPressure.toFixed(2)} nPa · ${l1TimeLabel}.`;
     const bzBadge = document.getElementById('kpiBzBadge');
-    if (activeBz <= -5) {
+    if ((!liveL1Available && !degradedL1Available) && hasAnyL1Sample) {
+        bzBadge.textContent = 'Muestra desfasada · se usa Kp';
+        bzBadge.title = `Bz: ${formatL1SampleTime(state.spaceWeather.magTime)} · viento: ${formatL1SampleTime(state.spaceWeather.windTime)}. La previsión usa Kp.`;
+        bzBadge.className = 'inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-amber-500/10 text-amber-200 w-fit';
+    } else if (!liveL1Available && !degradedL1Available) {
+        bzBadge.textContent = 'Viento solar L1 no disponible';
+        bzBadge.title = '';
+        bzBadge.className = 'inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300 w-fit';
+    } else if (degradedL1Available) {
+        bzBadge.textContent = `L1 retrasado · peso ${Math.round(l1Freshness.weight * 100)}%`;
+        bzBadge.title = `Bz: ${formatL1SampleTime(state.spaceWeather.magTime)} · viento: ${formatL1SampleTime(state.spaceWeather.windTime)}. La señal se mezcla con Kp previsto.`;
+        bzBadge.className = 'inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-amber-500/10 text-amber-200 w-fit';
+    } else if (activeBz <= -5) {
         bzBadge.textContent = 'Bz Sur fuerte: acoplamiento magnético activo';
+        bzBadge.title = `Muestras recientes · Bz ${formatL1SampleTime(state.spaceWeather.magTime)} · viento ${formatL1SampleTime(state.spaceWeather.windTime)}`;
         bzBadge.className = 'inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 w-fit';
     } else if (activeBz < 0) {
         bzBadge.textContent = 'Bz negativo: favorable para auroras';
+        bzBadge.title = `Muestras recientes · Bz ${formatL1SampleTime(state.spaceWeather.magTime)} · viento ${formatL1SampleTime(state.spaceWeather.windTime)}`;
         bzBadge.className = 'inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 w-fit';
     } else {
         bzBadge.textContent = 'Bz norte: acoplamiento moderado/débil';
+        bzBadge.title = `Muestras recientes · Bz ${formatL1SampleTime(state.spaceWeather.magTime)} · viento ${formatL1SampleTime(state.spaceWeather.windTime)}`;
         bzBadge.className = 'inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300 w-fit';
     }
 
@@ -927,7 +1168,7 @@ function renderDashboard() {
     renderSmartSpotRecommender(spot);
     renderLunarPanel(lunar);
     renderDualCompareBanner(spotWeather, startIndex);
-    renderMicroclimateRadar(startIndex, activeKp, activeBz);
+    renderMicroclimateRadar(startIndex);
     renderForecastSvgChart(primaryList, spotWeather.ecmwf, startIndex);
     renderHourlyTimeline(primaryList, spotWeather.ecmwf, startIndex);
     renderAuroraForecastMap();
@@ -1035,13 +1276,7 @@ function renderHourlyTimeline(hourlyList, ecmwfList, startIndex) {
         const h = item.primary;
         const ec = item.ecmwf;
         const kp = getKpAtTime(h.dateObj);
-        const isNearNow = (h.dateObj.getTime() - Date.now()) < 3 * 3600000;
-        const ovationProb = calculateOvationProbability(
-            getActiveSpot().lat,
-            kp,
-            isNearNow ? state.spaceWeather.bz : 0
-        );
-        const evalResult = calculateAuroraViewingScore(h, kp, isNearNow, ovationProb);
+        const evalResult = calculateAuroraViewingScore(getActiveSpot(), h);
         const score = evalResult.score;
 
         const dayLabel = formatDayShort(h.dateObj);
@@ -1121,10 +1356,10 @@ function renderSmartSpotRecommender(activeSpot) {
     const originList = originWeatherObj ? (state.weatherProvider === 'ecmwf' ? originWeatherObj.ecmwf : originWeatherObj.met) : null;
     const originNow = originList?.length
         ? (originList[findStartIndex(originList)] || originList[0])
-        : { cloudLow: 40, cloudMid: 25, cloudHigh: 20, solar: { isDarkEnough: true, phaseLabel: 'Noche Astronómica' }, dateObj: new Date() };
+        : { cloudTotal: 40, cloudLayersAvailable: false, cloudLow: 40, cloudMid: 25, cloudHigh: 20, solar: getSolarState(new Date(), origin.lat, origin.lon), dateObj: new Date() };
     const topCard = document.getElementById('topRecommendedSpotCard');
     const grid = document.getElementById('rankedDarkSpotsGrid');
-    const evaluate24HourForecast = (weatherList, lat, foehnSpotId = '') => {
+    const evaluate24HourForecast = (weatherList, location, foehnSpotId = '') => {
         const forecastStartIndex = findStartIndex(weatherList);
         const entries = weatherList.slice(forecastStartIndex, forecastStartIndex + 24);
         const forecastEntries = entries.length > 0
@@ -1138,16 +1373,7 @@ function renderSmartSpotRecommender(activeSpot) {
                 cloudLow = Math.max(8, Math.round(cloudLow * 0.58));
             }
 
-            const kp = getKpAtTime(entry.dateObj);
-            const isNearNow = offset < 3;
-            const bz = isNearNow ? state.spaceWeather.bz : 0;
-            const ovation = calculateOvationProbability(lat, kp, bz);
-            const score = calculateAuroraViewingScore(
-                { ...entry, cloudLow },
-                kp,
-                isNearNow,
-                ovation
-            ).score;
+            const score = calculateAuroraViewingScore(location, { ...entry, cloudLow }).score;
 
             if (!bestForecast || score > bestForecast.score) {
                 bestForecast = { score, cloudLow, entry };
@@ -1156,7 +1382,7 @@ function renderSmartSpotRecommender(activeSpot) {
 
         return bestForecast;
     };
-    const originForecast = evaluate24HourForecast(originList?.length ? originList : [originNow], origin.lat);
+    const originForecast = evaluate24HourForecast(originList?.length ? originList : [originNow], origin);
     const baseOriginProb = originForecast.score;
 
     if (baseOriginProb >= 65) {
@@ -1183,10 +1409,10 @@ function renderSmartSpotRecommender(activeSpot) {
 
     const evaluatedSpots = DARK_SKY_SPOTS.map(ds => {
         const distKm = Math.round(haversineKm(origin.lat, origin.lon, ds.lat, ds.lon) * ds.driveFactor);
-        // Base Arctic driving time (~58 km/h) + Vegvesen advisories along the corridor
+        // Rough driving-time estimate; advisory messages are shown separately and never converted to guessed minutes
         const baseDriveMinutes = Math.max(6, Math.round((distKm / 58) * 60));
         const vegvesenEval = evaluateVegvesenRouteAdvisories(origin.lat, origin.lon, ds.lat, ds.lon);
-        const driveMinutes = vegvesenEval.blocked ? 999 : (baseDriveMinutes + vegvesenEval.extraMinutes);
+        const driveMinutes = vegvesenEval.blocked ? 999 : baseDriveMinutes;
 
         // Map each dark-sky spot to nearest meteorological dataset
         const weatherKey = state.weatherData[ds.id]
@@ -1196,7 +1422,7 @@ function renderSmartSpotRecommender(activeSpot) {
         const wObj = state.weatherData[weatherKey];
         const wList = wObj ? (state.weatherProvider === 'ecmwf' ? wObj.ecmwf : wObj.met) : null;
         const wNow = wList?.length ? (wList[findStartIndex(wList)] || wList[0]) : { cloudLow: 35, cloudMid: 25, cloudHigh: 20, temp: -3, solar: originNow.solar, dateObj: originNow.dateObj };
-        const candidateForecast = evaluate24HourForecast(wList?.length ? wList : [wNow], ds.lat, ds.id);
+        const candidateForecast = evaluate24HourForecast(wList?.length ? wList : [wNow], ds, ds.id);
         const bortleMultiplier = ds.bortle <= 2 ? 1.06 : ds.bortle === 3 ? 1.0 : 0.92;
         const spotViewingProb = Math.max(0, Math.min(99, Math.round(candidateForecast.score * bortleMultiplier)));
         const improvementDelta = spotViewingProb - baseOriginProb;
@@ -1276,7 +1502,7 @@ function renderSmartSpotRecommender(activeSpot) {
                 </p>
                 ${best.cloudLow > 60 ? `<p class="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">Aunque mejora frente al origen, ${best.cloudLow}% de nubes bajas puede ocultar la aurora. La probabilidad es una estimación, no una garantía.</p>` : ''}
                 <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">
-                    <strong class="font-bold text-amber-300">Vegvesen · avisos cerca del trayecto estimado:</strong> ${best.advisoryEs} ${best.extraDriveMinutes > 0 ? `<span class="font-mono text-amber-300">(+${best.extraDriveMinutes} min estimados por avisos)</span>` : ''}
+                    <strong class="font-bold text-amber-300">Estado de carretera · avisos cercanos:</strong> ${best.advisoryEs} <span class="text-xs text-slate-400">(cercanía a origen/destino; verifica el trazado exacto en Vegvesen)</span>
                 </div>
                 <div class="flex flex-wrap items-center gap-4 pt-1 text-xs font-mono text-slate-300">
                     <span class="flex items-center gap-1.5 text-emerald-300 font-semibold"><i data-lucide="car" class="w-4 h-4 text-cyan-400"></i> ~${best.distKm} km · ~${formatDuration(best.driveMinutes)} estimados desde ${origin.name}</span>
@@ -1410,7 +1636,7 @@ function renderDualCompareBanner(spotWeatherObj, startIndex) {
         : `Divergencia detectada (${diff}%): MET Norway prevé ${metNow.cloudLow}% de nubes bajas frente al ${ecNow.cloudLow}% de ECMWF. En fiordos estrechos suele acertar más MET Norway.`;
 }
 
-function renderMicroclimateRadar(startIndex, activeKp, activeBz) {
+function renderMicroclimateRadar(startIndex) {
     const grid = document.getElementById('spotsComparisonGrid');
     let bestSpot = null;
 
@@ -1418,13 +1644,11 @@ function renderMicroclimateRadar(startIndex, activeKp, activeBz) {
         const wObj = state.weatherData[spot.id];
         const list = wObj ? (state.weatherProvider === 'ecmwf' ? wObj.ecmwf : wObj.met) : buildSyntheticWeatherSeries(spot);
         const nowEntry = list[startIndex] || list[0];
-        const ovation = calculateOvationProbability(spot.lat, activeKp, activeBz);
-
         // Find best score in next 12h so daytime still ranks clearest sky
         const slice12 = list.slice(startIndex, startIndex + 12);
         let best12Score = 0;
         slice12.forEach(item => {
-            const sc = calculateAuroraViewingScore(item, getKpAtTime(item.dateObj), true, ovation).score;
+            const sc = calculateAuroraViewingScore(spot, item).score;
             if (sc > best12Score) best12Score = sc;
         });
 
@@ -1487,13 +1711,7 @@ function renderForecastSvgChart(primaryList, ecmwfList, startIndex) {
     slice.forEach((item, idx) => {
         const x = toX(idx);
         const kp = getKpAtTime(item.dateObj);
-        const isNearNow = idx < 3;
-        const ovationProb = calculateOvationProbability(
-            getActiveSpot().lat,
-            kp,
-            isNearNow ? state.spaceWeather.bz : 0
-        );
-        const prob = calculateAuroraViewingScore(item, kp, isNearNow, ovationProb).score;
+        const prob = calculateAuroraViewingScore(getActiveSpot(), item).score;
         probPts.push(`${x.toFixed(1)},${toY(prob).toFixed(1)}`);
         cloudPts.push(`${x.toFixed(1)},${toY(item.cloudLow).toFixed(1)}`);
 
@@ -1619,25 +1837,14 @@ function getForecastMapObservations(targetDate) {
 
         const entry = getForecastEntryAtOrAfter(series, targetDate);
         if (!entry) return [];
-
         const kp = getKpAtTime(entry.dateObj);
-        const leadHours = Math.max(0, (entry.dateObj.getTime() - Date.now()) / 3600000);
-        const isNearNow = leadHours <= 3;
-        const bz = isNearNow ? state.spaceWeather.bz : 0;
-        const solarWindBoost = isNearNow && bz < -2
-            ? Math.min(10, Math.max(0, (state.spaceWeather.windSpeed - 350) / 35))
-            : 0;
-        const ovationProbability = Math.min(
-            98,
-            calculateOvationProbability(spot.lat, kp, bz) + solarWindBoost
-        );
 
         return [{
             spot,
             entry,
             kp,
             cloudLow: entry.cloudLow ?? 30,
-            score: calculateAuroraViewingScore(entry, kp, isNearNow, ovationProbability).score
+            score: calculateAuroraViewingScore(spot, entry).score
         }];
     });
 }
@@ -1898,7 +2105,7 @@ function updateAuroraForecastMap(hourOffset) {
     const provider = state.weatherProvider === 'ecmwf' ? 'ECMWF' : 'MET Norway';
     note.textContent = isCloudMode
         ? `Se muestran nubes bajas de ${provider}, las que más bloquean la aurora; los marcadores detallan también nubes medias y altas. Interpolación orientativa entre ${observations.length} puntos.`
-        : `Nubosidad: ${provider} · Actividad: Kp NOAA. Bz y velocidad del viento solar actuales solo se ponderan durante las primeras 3 h; el mapa interpola entre ${observations.length} puntos y es orientativo.`;
+        : `Nubosidad: ${provider} · Actividad: Kp NOAA. Bz y viento solar L1 solo se ponderan en el nowcast de la próxima hora; el mapa interpola entre ${observations.length} puntos y es orientativo.`;
     status.textContent = `${timeText}. ${isCloudMode ? 'Nubosidad baja.' : 'Probabilidad auroral.'} ${summary.textContent}.`;
 }
 
@@ -1938,7 +2145,7 @@ function getActiveSpot() {
 function selectSpot(spotId) {
     state.selectedSpotId = spotId;
     state.userGps = null;
-    document.getElementById('gpsBtnLabel').textContent = 'Mi GPS';
+    document.getElementById('gpsBtnLabel').textContent = 'Mi ubicación';
     document.getElementById('gpsLocateBtn').classList.remove('bg-emerald-500/20', 'text-emerald-300', 'border-emerald-500/40');
     renderLocationTabs();
     renderDashboard();

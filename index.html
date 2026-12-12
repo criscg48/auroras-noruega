@@ -3,13 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Aurora Live | Tromsø, Harstad y Lofoten</title>
+    <title>Cuaderno Boreal · Pronóstico de auroras en Noruega</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <!-- Tipografía editorial y técnica -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
     <!-- Leaflet map -->
@@ -27,21 +27,25 @@
             <div class="flex items-center gap-3">
                 <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400 via-cyan-500 to-purple-600 p-0.5 shadow-lg shadow-emerald-500/20 aurora-glow">
                     <div class="w-full h-full bg-[#060913] rounded-[10px] flex items-center justify-center">
-                        <i data-lucide="sparkles" class="w-5 h-5 text-emerald-400"></i>
+                        <i data-lucide="compass" class="w-5 h-5 text-emerald-400"></i>
                     </div>
+                </div>
+                <div class="hidden sm:block leading-none">
+                    <p class="brand-name">CUADERNO <span>BOREAL</span></p>
+                    <p class="brand-tagline">Observatorio de auroras · Norte de Noruega</p>
                 </div>
             </div>
 
             <!-- Live Status & Controls -->
             <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
                 <!-- GPS Locate Me Button -->
-                <button id="gpsLocateBtn" onclick="useDeviceGps()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 transition cursor-pointer" title="Usar tu ubicación GPS actual para calcular rutas y distancias exactas">
+                <button id="gpsLocateBtn" onclick="useDeviceGps()" class="control-button" title="Usar tu ubicación GPS actual para calcular rutas y distancias exactas">
                     <i data-lucide="locate-fixed" class="w-3.5 h-3.5"></i>
-                    <span id="gpsBtnLabel">Mi GPS</span>
+                    <span id="gpsBtnLabel">Mi ubicación</span>
                 </button>
 
                 <!-- Weather Model Selector (3 Modes) -->
-                <div class="flex items-center bg-slate-900/90 p-1 rounded-xl border border-white/10" role="group" aria-label="Selector de modelo meteorológico">
+                <div class="model-switcher" role="group" aria-label="Selector de modelo meteorológico">
                     <button id="modelMetBtn" onclick="setWeatherProvider('met')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-500 text-slate-950 transition cursor-pointer flex items-center gap-1" title="Modelo oficial noruego MET Norway (Yr.no) con respaldo automático">
                         <span>MET Norway</span>
                     </button>
@@ -50,18 +54,18 @@
                     </button>
                     <button id="modelCompareBtn" onclick="setWeatherProvider('compare')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white transition cursor-pointer flex items-center gap-1" title="Comparativa lado a lado MET Norway vs Open-Meteo">
                         <i data-lucide="git-compare" class="w-3 h-3"></i>
-                        <span>Dual</span>
+                        <span>Comparar</span>
                     </button>
                 </div>
 
                 <!-- Data Source Indicator -->
-                <div id="dataSourceBadge" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-slate-800/90 border border-white/10 text-slate-300">
+                <div id="dataSourceBadge" class="data-status">
                     <span id="statusDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
                     <span id="statusText">Conectando APIs...</span>
                 </div>
 
                 <!-- Refresh Button -->
-                <button onclick="refreshAllData()" class="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-white/10 transition cursor-pointer" title="Actualizar datos en vivo">
+                <button onclick="refreshAllData()" class="icon-button" title="Actualizar datos en vivo">
                     <i id="refreshIcon" data-lucide="refresh-cw" class="w-4 h-4"></i>
                 </button>
             </div>
@@ -76,10 +80,10 @@
 
         <nav class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 border-t border-white/5 flex gap-2" aria-label="Secciones principales">
             <div class="flex gap-2">
-                <a class="rounded-lg border px-3 py-1.5 text-xs font-semibold transition bg-emerald-500/20 text-emerald-200 border-emerald-400/40" href="index.html" aria-current="page">
+                <a class="nav-link is-active" href="index.html" aria-current="page">
                     Pronóstico
                 </a>
-                <a class="rounded-lg border px-3 py-1.5 text-xs font-semibold transition bg-white/5 text-slate-400 border-white/10 hover:text-white" href="webcams.html">
+                <a class="nav-link" href="webcams.html">
                     Webcams
                 </a>
             </div>
@@ -118,20 +122,31 @@
     <!-- Main Dashboard Container -->
     <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6 space-y-6">
 
+        <section class="page-intro" aria-label="Guía de campo para observar auroras">
+            <img class="page-intro__image" src="https://images.unsplash.com/photo-1763494679040-bb6671eb0067?auto=format&fit=crop&w=2400&q=85" alt="Aurora boreal sobre un fiordo de Kvaløya, cerca de Tromsø">
+            <div class="page-intro__shade"></div>
+            <div class="page-intro__copy">
+                <p class="eyebrow"><span class="eyebrow__line"></span> Cuaderno de campo · Norte de Noruega</p>
+                <h1>Esta noche,<br class="hidden sm:block"> ¿hacia dónde?</h1>
+                <p>Lee el cielo, busca un claro y decide si toca esperar o ponerse en ruta.</p>
+            </div>
+            <a class="page-intro__credit" href="https://unsplash.com/photos/green-aurora-borealis-over-a-calm-lake-and-mountains-Pws2-4rSBQ0" target="_blank" rel="noreferrer">Aurora sobre Kvaløya · Stefan Szankowski / Unsplash</a>
+        </section>
+
         <!-- HERO SECTION: Verdict & Main Probability Gauge -->
         <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
             
             <!-- Left 7 Cols: Master Verdict Card -->
-            <div class="lg:col-span-7 glass-card glass-card-highlight rounded-3xl p-6 sm:p-8 relative overflow-hidden flex flex-col justify-between">
+            <div class="lg:col-span-7 glass-card glass-card-highlight verdict-card relative overflow-hidden flex flex-col justify-between">
                 <!-- Decorative Aurora Glow -->
-                <div class="absolute -top-24 -right-24 w-64 h-64 bg-emerald-500/20 rounded-full blur-3xl pointer-events-none"></div>
-                <div class="absolute -bottom-24 -left-24 w-64 h-64 bg-purple-600/20 rounded-full blur-3xl pointer-events-none"></div>
+                <div class="absolute -top-24 -right-24 w-64 h-64 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
+                <div class="absolute -bottom-24 -left-24 w-64 h-64 bg-purple-600/5 rounded-full blur-3xl pointer-events-none"></div>
 
                 <div>
-                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                    <div class="verdict-card__meta flex flex-wrap items-center justify-between gap-2 mb-4">
                         <div class="flex items-center gap-2">
                             <i data-lucide="map-pin" class="w-4 h-4 text-emerald-400"></i>
-                            <span id="heroLocationName" class="text-sm font-semibold uppercase tracking-wider text-emerald-300">Tromsø (69.65°N, 18.96°E)</span>
+                            <span id="heroLocationName" class="text-sm font-semibold uppercase tracking-wider text-emerald-200">Tromsø (69.65°N, 18.96°E)</span>
                         </div>
                         <div class="flex items-center gap-2">
                             <span id="activeWeatherSourcePill" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
@@ -143,14 +158,14 @@
 
                     <div class="flex flex-col sm:flex-row sm:items-center gap-6 my-4">
                         <!-- Circular Gauge -->
-                        <div class="relative w-36 h-36 shrink-0 mx-auto sm:mx-0 flex items-center justify-center">
+                        <div class="verdict-gauge relative w-36 h-36 shrink-0 mx-auto sm:mx-0 flex items-center justify-center">
                             <svg class="w-full h-full -rotate-90" viewBox="0 0 120 120">
                                 <circle cx="60" cy="60" r="52" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="10" />
                                 <circle id="heroGaugeCircle" cx="60" cy="60" r="52" fill="none" stroke="#10b981" stroke-width="10" stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="326.7" class="transition-all duration-1000 ease-out" />
                             </svg>
                             <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
                                 <span id="heroScoreNumber" class="text-3xl sm:text-4xl font-extrabold font-mono text-white">--%</span>
-                                <span class="text-[10px] uppercase tracking-widest text-slate-400 mt-0.5">Estimación</span>
+                                <span class="text-[10px] uppercase tracking-widest text-slate-400 mt-0.5">Prob. de ver aurora</span>
                             </div>
                         </div>
 
@@ -166,44 +181,68 @@
                             <p id="heroExplanation" class="text-sm text-slate-300 leading-relaxed">
                                 Cruzando el flujo de viento solar en tiempo real con el modelo de nubosidad baja, media y alta sobre el fiordo.
                             </p>
+                            <span id="heroScoreMode" class="score-mode-badge">Esperando datos de actividad</span>
                             <p id="heroForecastUpdated" class="text-[11px] text-slate-400">
                                 Hora de actualización de la previsión: pendiente
                             </p>
                             <p class="text-[11px] text-slate-500">
-                                La estimación pondera oscuridad, nubosidad, luna y Kp; Bz solo cuenta para el corto plazo. No garantiza un avistamiento.
+                                Actividad × posición del óvalo × cielo despejado × oscuridad. Es una estimación, no garantiza un avistamiento.
                             </p>
                         </div>
                     </div>
+                    <div class="aurora-factors" aria-label="Factores que forman la probabilidad">
+                        <div class="aurora-factor" data-factor="activity" title="Viento solar L1 para el corto plazo; Kp previsto para el resto de horas.">
+                            <div class="aurora-factor__heading"><span>Actividad solar</span><strong id="factorActivityValue">--%</strong></div>
+                            <div class="aurora-factor__track"><i id="factorActivityBar"></i></div>
+                            <small id="factorActivityStatus">Esperando dato</small>
+                        </div>
+                        <div class="aurora-factor" data-factor="oval" title="Proximidad estimada al óvalo usando latitud geomagnética de dipolo centrado y Kp.">
+                            <div class="aurora-factor__heading"><span>Posición del óvalo</span><strong id="factorOvalValue">--%</strong></div>
+                            <div class="aurora-factor__track"><i id="factorOvalBar"></i></div>
+                            <small id="factorOvalStatus">Esperando dato</small>
+                        </div>
+                        <div class="aurora-factor" data-factor="clouds" title="Las nubes bajas bloquean más que las altas; las capas se multiplican como filtros de visibilidad.">
+                            <div class="aurora-factor__heading"><span>Cielo despejado</span><strong id="factorCloudsValue">--%</strong></div>
+                            <div class="aurora-factor__track"><i id="factorCloudsBar"></i></div>
+                            <small id="factorCloudsStatus">Esperando dato</small>
+                        </div>
+                        <div class="aurora-factor" data-factor="darkness" title="Altura solar y penalización lunar suave.">
+                            <div class="aurora-factor__heading"><span>Oscuridad</span><strong id="factorDarknessValue">--%</strong></div>
+                            <div class="aurora-factor__track"><i id="factorDarknessBar"></i></div>
+                            <small id="factorDarknessStatus">Esperando dato</small>
+                        </div>
+                    </div>
+                    <p id="heroLimitingFactor" class="aurora-limiting-note" role="status" aria-live="polite"></p>
                 </div>
 
                 <!-- Bottom Micro-Insights Bar -->
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-5 mt-4 border-t border-white/10 text-center sm:text-left">
+                <div class="verdict-facts grid grid-cols-2 sm:grid-cols-4 gap-3 pt-5 mt-4 border-t border-white/10 text-center sm:text-left">
                     <div>
-                        <span class="text-[11px] text-slate-400 block">Mejor oportunidad prevista · 24 h</span>
+                        <span class="text-[11px] text-slate-400 block">Mejor momento previsto · 24 h</span>
                         <span id="heroBestTime" class="font-mono font-bold text-sm text-emerald-400">--:--</span>
                     </div>
                     <div>
-                        <span class="text-[11px] text-slate-400 block">Índice geomagnético orientativo</span>
+                        <span class="text-[11px] text-slate-400 block">Potencial auroral · NOAA</span>
                         <span id="heroOvationProb" class="font-mono font-bold text-sm text-cyan-300">--%</span>
                     </div>
                     <div>
-                        <span class="text-[11px] text-slate-400 block">Fase Solar / Oscuridad</span>
+                        <span class="text-[11px] text-slate-400 block">Luz del sol · horizonte</span>
                         <span id="heroSunsetInfo" class="font-mono font-bold text-sm text-purple-300">--:--</span>
                     </div>
                     <div>
-                        <span class="text-[11px] text-slate-400 block">Luna & Brillo Cielo</span>
+                        <span class="text-[11px] text-slate-400 block">Fase e iluminación lunar</span>
                         <span id="heroMoonInfo" class="font-mono font-bold text-sm text-amber-300">--%</span>
                     </div>
                 </div>
             </div>
 
             <!-- Right 5 Cols: 4 Live Telemetry KPI Cards -->
-            <div class="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="metric-grid lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 
                 <!-- KPI 1: Planetary Kp -->
-                <div class="glass-card rounded-2xl p-5 flex flex-col justify-between">
+                <div class="glass-card metric-card flex flex-col justify-between">
                     <div class="flex items-center justify-between">
-                        <span class="text-xs font-medium text-slate-400">Índice Kp (Actividad)</span>
+                        <span class="text-xs font-medium text-slate-400">Actividad auroral · Kp</span>
                         <div class="p-2 rounded-lg bg-emerald-500/15 text-emerald-400">
                             <i data-lucide="activity" class="w-4 h-4"></i>
                         </div>
@@ -222,9 +261,9 @@
                 </div>
 
                 <!-- KPI 2: IMF Bz & Solar Wind -->
-                <div class="glass-card rounded-2xl p-5 flex flex-col justify-between">
+                <div class="glass-card metric-card flex flex-col justify-between">
                     <div class="flex items-center justify-between">
-                        <span class="text-xs font-medium text-slate-400">Campo Bz & Viento Solar</span>
+                        <span class="text-xs font-medium text-slate-400">Viento solar · Bz</span>
                         <div class="p-2 rounded-lg bg-cyan-500/15 text-cyan-400">
                             <i data-lucide="compass" class="w-4 h-4"></i>
                         </div>
@@ -242,7 +281,7 @@
                 </div>
 
                 <!-- KPI 3: Cloud Layers Breakdown -->
-                <div class="glass-card rounded-2xl p-5 flex flex-col justify-between">
+                <div class="glass-card metric-card flex flex-col justify-between">
                     <div class="flex items-center justify-between">
                         <span id="kpiCloudTitle" class="text-xs font-medium text-slate-400">Nubosidad por Capas (MET)</span>
                         <div class="p-2 rounded-lg bg-purple-500/15 text-purple-400">
@@ -277,7 +316,7 @@
                 </div>
 
                 <!-- KPI 4: Temperature & Wind -->
-                <div class="glass-card rounded-2xl p-5 flex flex-col justify-between">
+                <div class="glass-card metric-card flex flex-col justify-between">
                     <div class="flex items-center justify-between">
                         <span class="text-xs font-medium text-slate-400">Condiciones en Tierra</span>
                         <div class="p-2 rounded-lg bg-amber-500/15 text-amber-400">
@@ -301,28 +340,28 @@
         </section>
 
         <!-- Smart spot recommender and Vegvesen route planner -->
-        <section class="glass-card rounded-3xl p-6 border-emerald-500/30 relative overflow-hidden">
+        <section class="glass-card route-card relative overflow-hidden">
             <div class="absolute -right-20 -top-20 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
 
             <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
                 <div>
-                    <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 mb-1.5">
+                    <div class="section-kicker inline-flex items-center gap-1.5 mb-1.5">
                         <i data-lucide="navigation-2" class="w-3.5 h-3.5"></i>
-                        <span>GUÍA TÁCTICA EN RUTA · MÁX. 1 HORA EN COCHE · SOLO MEJORAS</span>
+                        <span>Ruta recomendada · Máximo 60 min · Solo mejoras</span>
                     </div>
-                    <h3 class="text-lg sm:text-xl font-bold text-white">¿Dónde verlas ahora mismo? Mejor ubicación cercana</h3>
+                    <h3 class="text-lg sm:text-xl font-bold text-white">Encuentra un claro antes de salir.</h3>
                     <p class="text-xs sm:text-sm text-slate-400 mt-0.5">
                         Muestra puntos con mejores condiciones estimadas a <strong>&le; 60 min en coche</strong> desde <span id="routeOriginLabel" class="text-cyan-300 font-semibold">tu ubicación seleccionada</span>. El tiempo es aproximado; puedes calcular la ruta y consultar alertas en <strong>Vegvesen</strong> y ver paradas cercanas en <strong>Park4night</strong>.
                     </p>
                 </div>
 
                 <!-- Region Scope Filter for Route Recommendations -->
-                <div class="flex items-center gap-1.5 bg-slate-900/90 p-1 rounded-xl border border-white/10 self-start">
+                <div class="route-switcher flex items-center gap-1.5 self-start">
                     <button id="routeScopeNearbyBtn" onclick="setRouteScope('nearby')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 text-slate-950 transition cursor-pointer">
-                        Mi Zona (&le;60 min)
+                        Cerca de mí (&le;60 min)
                     </button>
                     <button id="routeScopeAllBtn" onclick="setRouteScope('all')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition cursor-pointer">
-                        Todo Tromsø + Lofoten (&le;60 min)
+                        Toda la región
                     </button>
                 </div>
             </div>
@@ -424,10 +463,10 @@
                 <div>
                     <div class="flex items-center gap-2">
                         <i data-lucide="navigation" class="w-5 h-5 text-cyan-400"></i>
-                        <h3 class="text-lg font-bold text-white">Radar de Microclimas: ¿Dónde está más despejado?</h3>
+                        <h3 class="text-lg font-bold text-white">Busca un claro entre los fiordos</h3>
                     </div>
                     <p class="text-xs sm:text-sm text-slate-400 mt-0.5">
-                        En el Ártico noruego las montañas crean microclimas radicales. Si un fiordo está cubierto, otro a 45 min puede estar despejado.
+                        El tiempo cambia mucho de un fiordo a otro. Compara la nubosidad en varios puntos antes de elegir dónde esperar.
                     </p>
                 </div>
                 <div id="bestSpotBanner" class="px-3.5 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs font-semibold text-emerald-300 flex items-center gap-2 shrink-0">
@@ -448,7 +487,7 @@
                 <div>
                     <h3 class="text-lg font-bold text-white flex items-center gap-2">
                         <i data-lucide="clock" class="w-5 h-5 text-emerald-400"></i>
-                        Pronóstico Hora a Hora (Próximas 72 Horas)
+                        Elige la mejor hora para salir
                     </h3>
                     <p class="text-xs text-slate-400 mt-0.5">
                         Combina el pronóstico Kp de la NOAA a 3 días con las capas de nubes y elevación solar exacta en <span id="timelineLocLabel" class="text-slate-200 font-medium">Tromsø</span>.
@@ -458,7 +497,7 @@
                 <!-- Filter Toggles -->
                 <div class="flex items-center gap-2 bg-slate-900/90 p-1 rounded-xl border border-white/10 self-start sm:self-auto">
                     <button id="filterNightBtn" onclick="setTimelineFilter('night')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 text-slate-950 transition cursor-pointer">
-                        Solo Oscuridad (Útil)
+                        Horas de noche
                     </button>
                     <button id="filterAllBtn" onclick="setTimelineFilter('all')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition cursor-pointer">
                         Todas las Horas
@@ -505,7 +544,7 @@
                 <div>
                     <h3 class="text-lg font-bold text-white flex items-center gap-2">
                         <i data-lucide="map" class="w-5 h-5 text-purple-300"></i>
-                        Mapa de condiciones para auroras · próximas 18 horas
+                        Auroras y nubes, zona a zona
                     </h3>
                     <p class="text-xs sm:text-sm text-slate-400 mt-1">
                         Explora cómo cambian las condiciones entre Tromsø y Lofoten. Pulsa una zona o un punto para ver el detalle.
@@ -564,7 +603,7 @@
                     <div class="flex items-center justify-between mb-3">
                         <h3 class="text-base font-bold text-white flex items-center gap-2">
                             <i data-lucide="globe" class="w-4 h-4 text-emerald-400"></i>
-                            Óvalo Auroral OVATION (NOAA)
+                            Actividad auroral en el hemisferio norte
                         </h3>
                         <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-slate-800 text-slate-300">Hemisferio Norte</span>
                     </div>
@@ -599,7 +638,7 @@
                 <div>
                     <h3 class="text-base font-bold text-white flex items-center gap-2 mb-1">
                         <i data-lucide="compass" class="w-4 h-4 text-purple-400"></i>
-                        Guía Táctica para Cazar Auroras en Tromsø y Lofoten
+                        Antes de salir: cuatro cosas que conviene saber
                     </h3>
                     <p class="text-xs text-slate-400">
                         Cómo interpretar estos datos como un guía local del Ártico (y por qué el índice Kp no es lo más importante allí):
