@@ -579,12 +579,14 @@
 
                 <div id="auroraForecastMap" class="aurora-forecast-map rounded-2xl overflow-hidden border border-white/10" role="application" aria-label="Mapa interactivo de probabilidad de auroras entre Tromsø y Lofoten"></div>
 
-                <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-[11px] text-slate-300">
-                    <span id="auroraForecastMapLegendTitle" class="font-semibold text-slate-400">Probabilidad estimada</span>
-                    <span id="auroraForecastMapLegendMin">0%</span>
-                    <span id="auroraForecastMapLegendGradient" class="aurora-map-legend-gradient h-2.5 w-36 rounded-full" aria-hidden="true"></span>
-                    <span id="auroraForecastMapLegendMax">100%</span>
-                    <span id="auroraForecastMapLegendHint" class="text-slate-500">Más intenso = más probabilidad</span>
+                <div class="aurora-map-legend mt-3" aria-label="Leyenda del mapa">
+                    <span id="auroraForecastMapLegendTitle" class="aurora-map-legend__title">Probabilidad</span>
+                    <div class="aurora-map-legend__scale">
+                        <span id="auroraForecastMapLegendMin">0%</span>
+                        <span id="auroraForecastMapLegendGradient" class="aurora-map-legend-gradient" aria-hidden="true"></span>
+                        <span id="auroraForecastMapLegendMax">100%</span>
+                    </div>
+                    <span id="auroraForecastMapLegendHint" class="aurora-map-legend__hint">Punto verde = mejor condición</span>
                 </div>
                 <p id="auroraForecastMapNote" class="text-[11px] text-slate-500 mt-3">
                     Estimación interpolada entre puntos de pronóstico; no es una observación en tiempo real de auroras.

@@ -96,6 +96,18 @@ function getForecastMapColor(value, mode) {
     return `rgb(${channels.join(', ')})`;
 }
 
+function getAuroraPillStatus(score) {
+    if (score >= 65) return 'favorable';
+    if (score >= 35) return 'moderate';
+    return 'low';
+}
+
+function getCloudPillStatus(cloudLow) {
+    if (cloudLow <= 25) return 'clear';
+    if (cloudLow <= 60) return 'mixed';
+    return 'cloudy';
+}
+
 function setAuroraForecastMapMode(mode) {
     auroraForecastMapMode = mode;
     const isAuroraMode = mode === 'aurora';
@@ -107,17 +119,17 @@ function setAuroraForecastMapMode(mode) {
     const legendGradient = document.getElementById('auroraForecastMapLegendGradient');
     const legendHint = document.getElementById('auroraForecastMapLegendHint');
     if (isAuroraMode) {
-        legendTitle.textContent = 'Probabilidad estimada';
+        legendTitle.textContent = 'Probabilidad';
         legendMin.textContent = '0%';
         legendMax.textContent = '100%';
         legendGradient.style.background = 'linear-gradient(90deg, #312e81, #7c3aed, #d946ef, #facc15)';
-        legendHint.textContent = 'Más intenso = más probabilidad';
+        legendHint.textContent = 'Verde = alta · aro blanco = seleccionado · oro = mejor';
     } else {
-        legendTitle.textContent = 'Nubes bajas (bloquean)';
-        legendMin.textContent = 'Despejado';
-        legendMax.textContent = 'Cubierto';
+        legendTitle.textContent = 'Nubosidad baja';
+        legendMin.textContent = '0%';
+        legendMax.textContent = '100%';
         legendGradient.style.background = 'linear-gradient(90deg, #059669, #f59e0b, #e11d48)';
-        legendHint.textContent = 'Más intenso = más nubosidad';
+        legendHint.textContent = 'Verde = limpio · aro blanco = seleccionado · oro = mejor';
     }
 
     const map = document.getElementById('auroraForecastMap');
@@ -274,16 +286,32 @@ function updateAuroraForecastMap(hourOffset) {
             : `${value}% de probabilidad · referencia cercana: ${closestSpot}`);
     });
 
+    const best = observations.reduce((top, item) => isCloudMode
+        ? (item.cloudLow < top.cloudLow ? item : top)
+        : (item.score > top.score ? item : top));
+
     auroraForecastMapMarkers.clearLayers();
     observations.forEach(({ spot, entry, kp, cloudLow, score }) => {
-        const marker = L.circleMarker([spot.lat, spot.lon], {
-            radius: 5,
-            color: '#ffffff',
-            weight: 1.5,
-            fillColor: getForecastMapColor(isCloudMode ? cloudLow : score, auroraForecastMapMode),
-            fillOpacity: 1
+        const selected = spot.id === state.selectedSpotId;
+        const isBest = spot.id === best.spot.id;
+        const status = isCloudMode ? getCloudPillStatus(cloudLow) : getAuroraPillStatus(score);
+        const metric = isCloudMode ? cloudLow : score;
+        const pillMarkup = isCloudMode
+            ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 12.2h7.1a2.5 2.5 0 0 0 .2-5 3.7 3.7 0 0 0-7.1-.4 2.8 2.8 0 0 0-.2 5.4Z"/></svg>'
+            : '<i aria-hidden="true"></i>';
+        const icon = L.divIcon({
+            className: 'aurora-map-marker-icon',
+            html: `<span class="aurora-map-pill aurora-map-pill--${isCloudMode ? 'clouds' : 'aurora'} aurora-map-pill--${status}${selected ? ' is-selected' : ''}${isBest ? ' is-best' : ''}" aria-label="${spot.name}: ${isCloudMode ? 'nubosidad baja' : 'probabilidad auroral'} ${metric}%">${pillMarkup}<b>${metric}%</b></span>`,
+            iconSize: [68, 30],
+            iconAnchor: [34, 15]
         });
-        marker.bindTooltip(spot.name);
+        const marker = L.marker([spot.lat, spot.lon], {
+            icon,
+            keyboard: true,
+            zIndexOffset: selected ? 1200 : isBest ? 800 : 0,
+            title: spot.name
+        });
+        marker.bindTooltip(spot.name, { direction: 'top', offset: [0, -13], className: 'aurora-map-tooltip' });
         marker.bindPopup(`
             <strong>${spot.name}</strong><br>
             Probabilidad estimada: ${score}%<br>
@@ -295,9 +323,6 @@ function updateAuroraForecastMap(hourOffset) {
         marker.addTo(auroraForecastMapMarkers);
     });
 
-    const best = observations.reduce((top, item) => isCloudMode
-        ? (item.cloudLow < top.cloudLow ? item : top)
-        : (item.score > top.score ? item : top));
     summary.textContent = isCloudMode
         ? `Menos nubes bajas: ${best.spot.name} · ${best.cloudLow}%`
         : `Mejor punto de referencia: ${best.spot.name} · ${best.score}% estimado`;
