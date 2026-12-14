@@ -204,22 +204,6 @@ function normalizeNoaaRows(data, legacyHeaders = []) {
     return BorealWeatherCore.normalizeNoaaRows(data, legacyHeaders);
 }
 
-function parseNoaaTimestamp(value) {
-    return BorealWeatherCore.parseTimestamp(value);
-}
-
-function isNoaaActiveRow(row) {
-    return BorealWeatherCore.activeRow(row);
-}
-
-function formatL1SampleTime(sampleTime) {
-    if (!(sampleTime instanceof Date) || !Number.isFinite(sampleTime.getTime())) return 'hora no disponible';
-    return new Intl.DateTimeFormat('es-ES', {
-        timeZone: 'Europe/Oslo',
-        day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
-    }).format(sampleTime);
-}
-
 async function fetchAllSpotsWeather() {
     const targets = [...ARCTIC_SPOTS];
     if (state.customSpot) targets.push(state.customSpot);
@@ -465,10 +449,6 @@ function getKpAtTime(dateObj) {
     return best.kp;
 }
 
-function getL1Freshness(now = Date.now()) {
-    return BorealWeatherCore.getL1Freshness(state.spaceWeather, now);
-}
-
 function calculateAuroraViewingScore(spot, weather, now = Date.now()) {
     return BorealWeatherCore.calculateAuroraViewingScore(spot, weather, state.spaceWeather, now);
 }
@@ -537,8 +517,6 @@ function renderDashboard() {
 
     const activeKp = state.spaceWeather.currentKp;
     const activeMaxKp = state.spaceWeather.maxKp24h;
-    const activeBz = state.spaceWeather.bz;
-    const activeWind = state.spaceWeather.windSpeed;
     const viewing = calculateAuroraViewingScore(spot, nowEntry);
     const lunar = getLunarState(nowEntry.dateObj);
 
@@ -616,51 +594,6 @@ function renderDashboard() {
         ? `NOAA · ${kpStatusLabels[state.spaceWeather.currentKpStatus] || 'sin clasificar'} · desde ${new Intl.DateTimeFormat('es-ES', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(state.spaceWeather.currentKpTime)} UTC (periodo de 3 h)`
         : 'NOAA sin dato · valor de respaldo';
     document.getElementById('kpiKpSource').textContent = kpSourceText;
-
-    const l1Freshness = getL1Freshness();
-    const liveL1Available = l1Freshness.weight >= 0.999;
-    const degradedL1Available = l1Freshness.weight > 0 && !liveL1Available;
-    const hasBzSample = Number.isFinite(activeBz);
-    const hasWindSample = Number.isFinite(activeWind);
-    const hasAnyL1Sample = hasBzSample || hasWindSample;
-    document.getElementById('kpiBzValue').textContent = hasBzSample
-        ? `${activeBz > 0 ? '+' : ''}${activeBz.toFixed(1)} nT`
-        : '-- nT';
-    document.getElementById('kpiWindSpeed').textContent = hasWindSample ? `${activeWind} km/s` : '-- km/s';
-    const dynamicPressure = hasWindSample && Number.isFinite(state.spaceWeather.density)
-        ? 1.6726e-6 * state.spaceWeather.density * activeWind * activeWind
-        : null;
-    const l1Timestamp = state.spaceWeather.magTime || state.spaceWeather.windTime;
-    const l1TimeLabel = formatL1SampleTime(l1Timestamp);
-    document.getElementById('kpiBzDesc').textContent = dynamicPressure == null
-        ? `${hasAnyL1Sample ? `Última muestra ${l1TimeLabel}` : 'L1 sin muestras disponibles'} · Densidad/presión no disponible.`
-        : `Densidad ${state.spaceWeather.density.toFixed(1)} p/cm³ · Presión ${dynamicPressure.toFixed(2)} nPa · ${l1TimeLabel}.`;
-    const bzBadge = document.getElementById('kpiBzBadge');
-    if ((!liveL1Available && !degradedL1Available) && hasAnyL1Sample) {
-        bzBadge.textContent = 'Muestra desfasada · se usa Kp';
-        bzBadge.title = `Bz: ${formatL1SampleTime(state.spaceWeather.magTime)} · viento: ${formatL1SampleTime(state.spaceWeather.windTime)}. La previsión usa Kp.`;
-        bzBadge.className = 'inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-amber-500/10 text-amber-200 w-fit';
-    } else if (!liveL1Available && !degradedL1Available) {
-        bzBadge.textContent = 'Viento solar L1 no disponible';
-        bzBadge.title = '';
-        bzBadge.className = 'inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300 w-fit';
-    } else if (degradedL1Available) {
-        bzBadge.textContent = `L1 retrasado · peso ${Math.round(l1Freshness.weight * 100)}%`;
-        bzBadge.title = `Bz: ${formatL1SampleTime(state.spaceWeather.magTime)} · viento: ${formatL1SampleTime(state.spaceWeather.windTime)}. La señal se mezcla con Kp previsto.`;
-        bzBadge.className = 'inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-amber-500/10 text-amber-200 w-fit';
-    } else if (activeBz <= -5) {
-        bzBadge.textContent = 'Bz Sur fuerte: acoplamiento magnético activo';
-        bzBadge.title = `Muestras recientes · Bz ${formatL1SampleTime(state.spaceWeather.magTime)} · viento ${formatL1SampleTime(state.spaceWeather.windTime)}`;
-        bzBadge.className = 'inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 w-fit';
-    } else if (activeBz < 0) {
-        bzBadge.textContent = 'Bz negativo: favorable para auroras';
-        bzBadge.title = `Muestras recientes · Bz ${formatL1SampleTime(state.spaceWeather.magTime)} · viento ${formatL1SampleTime(state.spaceWeather.windTime)}`;
-        bzBadge.className = 'inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 w-fit';
-    } else {
-        bzBadge.textContent = 'Bz norte: acoplamiento moderado/débil';
-        bzBadge.title = `Muestras recientes · Bz ${formatL1SampleTime(state.spaceWeather.magTime)} · viento ${formatL1SampleTime(state.spaceWeather.windTime)}`;
-        bzBadge.className = 'inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300 w-fit';
-    }
 
     document.getElementById('kpiCloudTitle').textContent = state.weatherProvider === 'ecmwf'
         ? 'Nubosidad por Capas (ECMWF)'

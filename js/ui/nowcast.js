@@ -13,7 +13,7 @@ export function createNowcast({ getLocation }) {
     const root = document.getElementById('nowcastCard');
     if (!root) return { refresh: () => {}, stop: () => {} };
 
-    function drawChart(samples) {
+    function drawChart(samples = [], predictions = [], now = Date.now()) {
         const canvas = document.getElementById('nowcastChart');
         if (!canvas) return;
         const rect = canvas.getBoundingClientRect();
@@ -26,10 +26,14 @@ export function createNowcast({ getLocation }) {
         const width = rect.width, height = rect.height;
         const pad = { left: 34, right: 8, top: 10, bottom: 20 };
         const plotWidth = width - pad.left - pad.right, plotHeight = height - pad.top - pad.bottom;
-        const values = samples.map(item => item.bz);
+        const values = [...samples, ...predictions].map(item => item.bz);
         const extent = Math.max(10, ...values.map(Math.abs));
         const min = -extent, max = extent;
         const y = value => pad.top + (max - value) / (max - min) * plotHeight;
+        const start = now - 60 * 60_000;
+        const end = predictions.length ? predictions.at(-1).time.getTime() : now;
+        const span = Math.max(1, end - start);
+        const x = time => pad.left + (time - start) / span * plotWidth;
         const zero = y(0);
         ctx.font = '10px "DM Mono", monospace';
         ctx.fillStyle = '#7f9085';
@@ -41,25 +45,48 @@ export function createNowcast({ getLocation }) {
         if (!samples.length) {
             ctx.fillStyle = '#829187';
             ctx.textAlign = 'center';
-            ctx.fillText('Sin lecturas recientes de Bz', pad.left + plotWidth / 2, pad.top + plotHeight / 2);
+            if (!predictions.length) ctx.fillText('Sin lecturas recientes de Bz', pad.left + plotWidth / 2, pad.top + plotHeight / 2);
             ctx.textAlign = 'start';
-            return;
         }
-        const start = samples[0].time.getTime(), span = Math.max(1, samples.at(-1).time.getTime() - start);
-        ctx.beginPath();
-        samples.forEach((item, index) => {
-            const x = pad.left + (item.time.getTime() - start) / span * plotWidth;
-            if (!index) ctx.moveTo(x, y(item.bz)); else ctx.lineTo(x, y(item.bz));
-        });
-        ctx.strokeStyle = '#72d6b1'; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
-        if (samples.length === 1) {
-            const x = pad.left + plotWidth / 2;
-            ctx.beginPath(); ctx.arc(x, y(samples[0].bz), 3, 0, Math.PI * 2);
-            ctx.fillStyle = '#72d6b1'; ctx.fill();
+        const nowX = x(now);
+        if (predictions.length) {
+            ctx.fillStyle = 'rgba(232,166,94,.035)';
+            ctx.fillRect(nowX, pad.top, width - pad.right - nowX, plotHeight);
+        }
+        if (samples.length) {
+            ctx.beginPath();
+            samples.forEach((item, index) => {
+                const pointX = x(item.time.getTime());
+                if (!index) ctx.moveTo(pointX, y(item.bz)); else ctx.lineTo(pointX, y(item.bz));
+            });
+            ctx.strokeStyle = '#72d6b1'; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
+            if (samples.length === 1) {
+                ctx.beginPath(); ctx.arc(x(samples[0].time.getTime()), y(samples[0].bz), 3, 0, Math.PI * 2);
+                ctx.fillStyle = '#72d6b1'; ctx.fill();
+            }
+        }
+        if (predictions.length) {
+            ctx.beginPath();
+            const lastObserved = samples.at(-1);
+            if (lastObserved) ctx.moveTo(x(lastObserved.time.getTime()), y(lastObserved.bz));
+            predictions.forEach((item, index) => {
+                const pointX = x(item.time.getTime());
+                if (!index && !lastObserved) ctx.moveTo(pointX, y(item.bz)); else ctx.lineTo(pointX, y(item.bz));
+            });
+            ctx.strokeStyle = '#e8a65e'; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
+            if (predictions.length === 1) {
+                ctx.beginPath(); ctx.arc(x(predictions[0].time.getTime()), y(predictions[0].bz), 3, 0, Math.PI * 2);
+                ctx.fillStyle = '#e8a65e'; ctx.fill();
+            }
+            ctx.strokeStyle = 'rgba(232,166,94,.5)'; ctx.setLineDash([3, 4]);
+            ctx.beginPath(); ctx.moveTo(nowX, pad.top); ctx.lineTo(nowX, pad.top + plotHeight); ctx.stroke(); ctx.setLineDash([]);
         }
         ctx.fillStyle = '#819187';
         ctx.fillText('hace 60 min', pad.left, height - 3);
-        ctx.fillText('ahora', width - 38, height - 3);
+        if (predictions.length) {
+            ctx.fillText('ahora', Math.min(width - 48, nowX + 4), pad.top + 10);
+            ctx.fillText(`+${Math.round((end - now) / 60_000)} min`, width - 47, height - 3);
+        } else ctx.fillText('ahora', width - 38, height - 3);
     }
 
     function paint(data, location) {
@@ -76,12 +103,25 @@ export function createNowcast({ getLocation }) {
         root.querySelector('#nowcastBt').textContent = data.magnetic?.bt == null ? '—' : `${data.magnetic.bt.toFixed(1)} nT`;
         root.querySelector('#nowcastSpeed').textContent = data.wind ? `${Math.round(data.wind.speed)} km/s` : '—';
         root.querySelector('#nowcastDensity').textContent = data.wind?.density == null ? '—' : `${data.wind.density.toFixed(1)} p/cm³`;
+        root.querySelector('#nowcastPressure').textContent = data.dynamicPressure == null ? '—' : `${data.dynamicPressure.toFixed(2)} nPa`;
+        root.querySelector('#nowcastBzState').textContent = data.bzState;
         root.querySelector('#nowcastProbability').textContent = data.probability == null ? '—' : `${Math.round(data.probability)}%`;
         root.querySelector('#nowcastTrend').textContent = data.averageBz == null ? '—' : `${data.averageBz.toFixed(1)} nT · ${data.negativeMinutes} min < 0`;
+        const forecastLabel = root.querySelector('#nowcastForecastLabel');
+        forecastLabel.textContent = data.predictions.length
+            ? `Propagación NOAA · +${Math.round((data.predictions.at(-1).time.getTime() - data.now) / 60_000)} min`
+            : 'Predicción NOAA no disponible';
+        forecastLabel.classList.toggle('is-unavailable', !data.predictions.length);
+        document.getElementById('nowcastChart').setAttribute('aria-label', data.predictions.length
+            ? 'Bz observado en línea verde y Bz propagado por NOAA en línea discontinua ámbar; línea horizontal en cero nanoteslas.'
+            : 'Gráfica de Bz observado durante los últimos 60 minutos; sin propagación NOAA disponible.');
+        const formatSampleTime = sample => sample
+            ? new Intl.DateTimeFormat('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(sample)
+            : 'sin lectura';
         root.querySelector('#nowcastUpdated').textContent = data.updatedAt
-            ? `Última lectura válida · ${new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(data.updatedAt)}`
+            ? `Última lectura local · Bz ${formatSampleTime(data.magnetic?.time)} · plasma ${formatSampleTime(data.wind?.time)}`
             : 'Esperando una lectura válida';
-        drawChart(data.history);
+        drawChart(data.history, data.predictions, data.now);
     }
 
     async function refresh() {
@@ -107,7 +147,9 @@ export function createNowcast({ getLocation }) {
     }
 
     document.getElementById('nowcastRefresh').addEventListener('click', refresh);
-    const resizeObserver = new ResizeObserver(() => { if (latest) drawChart(latest.history); });
+    const resizeObserver = new ResizeObserver(() => {
+        if (latest) drawChart(latest.history, latest.predictions, latest.now);
+    });
     resizeObserver.observe(document.getElementById('nowcastChart'));
     timer = window.setInterval(refresh, 3 * 60_000);
     void refresh();
