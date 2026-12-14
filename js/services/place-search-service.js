@@ -1,4 +1,5 @@
 const PLACE_SEARCH_URL = 'https://api.kartverket.no/stedsnavn/v1/navn';
+const PLACE_SEARCH_PROXY_URL = 'https://ws.geonorge.no/stedsnavn/v1/navn';
 
 /** Search Kartverket's Norwegian place-name register and return geographic coordinates in EPSG:4258. */
 export async function searchNorwegianPlaces(query, { signal, fetchImpl = fetch } = {}) {
@@ -9,15 +10,30 @@ export async function searchNorwegianPlaces(query, { signal, fetchImpl = fetch }
         treffPerSide: '10',
         side: '1'
     });
-    const response = await fetchImpl(`${PLACE_SEARCH_URL}?${params}`, { signal, headers: { Accept: 'application/json' } });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const options = { signal, headers: { Accept: 'application/json' } };
+    let response;
+    let lastError;
+    for (const endpoint of [PLACE_SEARCH_URL, PLACE_SEARCH_PROXY_URL]) {
+        try {
+            response = await fetchImpl(`${endpoint}?${params}`, options);
+            if (response.ok) break;
+            lastError = new Error(`HTTP ${response.status}`);
+        } catch (error) {
+            if (error.name === 'AbortError') throw error;
+            lastError = error;
+        }
+    }
+    if (!response?.ok) throw lastError || new Error('No se pudo consultar el servicio de nombres');
     const payload = await response.json();
     const unique = new Map();
     for (const entry of payload?.navn || []) {
         const point = entry.representasjonspunkt;
         const lat = Number(point?.nord);
-        const lon = Number(point?.ost);
-        const name = entry.stedsnavn?.find(item => item.navnestatus === 'Hovednavn')?.['skrivemåte']
+        const lon = Number(point?.['øst'] ?? point?.ost ?? point?.east);
+        // /navn returns Skrivemate records with the name directly on each entry.
+        // Keep the nested form as a defensive fallback for compatible proxy responses.
+        const name = entry['skrivemåte']
+            || entry.stedsnavn?.find(item => item.navnestatus === 'Hovednavn')?.['skrivemåte']
             || entry.stedsnavn?.[0]?.['skrivemåte'];
         if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
         const municipality = entry.kommuner?.[0]?.kommunenavn || '';
