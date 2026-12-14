@@ -9,6 +9,7 @@ import { fetchVegvesenAdvisories } from '../services/vegvesen-service.js';
 import { fetchDarkSkyRouteTable } from '../services/route-service.js';
 import * as BorealRoadEngine from '../engine/road-engine.js';
 import { createNowcast } from './nowcast.js';
+import { searchNorwegianPlaces } from '../services/place-search-service.js';
 
 // ==========================================
 // 1. CONFIGURATION & ARCTIC DESTINATIONS
@@ -51,6 +52,10 @@ const state = {
     sourceStatus: { noaa: 'No disponible', met: 'Pendiente', ecmwf: 'Pendiente', vegvesen: 'Pendiente' }
 };
 let nowcastController = null;
+let placeSearchController = null;
+let placeSearchTimer = null;
+let placeSearchResults = [];
+let selectedPlace = null;
 
 // Icons are decorative; the dashboard must still start if the CDN is blocked.
 function refreshIcons(root = document) {
@@ -76,6 +81,7 @@ const renderAuroraForecastMap = createAuroraForecastMap({ state, formatDayShort,
 export function startDashboard() {
     refreshIcons();
     renderLocationTabs();
+    setupNorwegianPlaceSearch();
     nowcastController = createNowcast({ getLocation: () => state.userGps || getActiveSpot() });
     updateOsloClock();
     setInterval(updateOsloClock, 15000);
@@ -1270,8 +1276,8 @@ function renderLocationTabs() {
 
     container.innerHTML = tabsHtml + `
         <button onclick="toggleCustomCoordsBar()" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 transition cursor-pointer flex items-center gap-1">
-            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-            <span>Coordenada Personalizada</span>
+            <i data-lucide="search" class="w-3.5 h-3.5"></i>
+            <span>Buscar localidad</span>
         </button>
     `;
 }
@@ -1298,23 +1304,115 @@ function toggleCustomCoordsBar() {
     bar.classList.toggle('hidden');
 }
 
-async function applyCustomLocation() {
-    const name = document.getElementById('customNameInput').value.trim() || 'Punto Personalizado';
-    const lat = BorealWeatherCore.parseCoordinateInput(document.getElementById('customLatInput').value);
-    const lon = BorealWeatherCore.parseCoordinateInput(document.getElementById('customLonInput').value);
+function setupNorwegianPlaceSearch() {
+    const input = document.getElementById('customNameInput');
+    const suggestions = document.getElementById('customPlaceSuggestions');
+    const applyButton = document.getElementById('customPlaceApply');
+    if (!input || input.dataset.searchReady) return;
+    input.dataset.searchReady = 'true';
 
-    if (isNaN(lat) || isNaN(lon) || lat < 55 || lat > 80 || lon < -30 || lon > 45) {
-        showToast('Introduce coordenadas válidas del norte de Europa (ej. Lat 69.69, Lon 18.61).');
+    const closeSuggestions = () => {
+        suggestions.classList.add('hidden');
+        input.setAttribute('aria-expanded', 'false');
+    };
+    const choosePlace = place => {
+        selectedPlace = place;
+        input.value = place.name;
+        applyButton.disabled = false;
+        document.getElementById('customPlaceSearchStatus').textContent = `Seleccionado: ${place.name}${place.municipality ? ` · ${place.municipality}` : ''}${place.county ? `, ${place.county}` : ''}`;
+        closeSuggestions();
+    };
+    const renderSuggestions = places => {
+        placeSearchResults = places;
+        suggestions.replaceChildren();
+        if (!places.length) {
+            suggestions.classList.add('hidden');
+            input.setAttribute('aria-expanded', 'false');
+            document.getElementById('customPlaceSearchStatus').textContent = 'No se encontraron localidades con ese nombre.';
+            return;
+        }
+        places.forEach((place, index) => {
+            const option = document.createElement('button');
+            option.type = 'button';
+            option.className = 'custom-place-option';
+            option.id = `customPlaceOption${index}`;
+            option.setAttribute('role', 'option');
+            option.setAttribute('aria-selected', 'false');
+            const primary = document.createElement('strong');
+            primary.textContent = place.name;
+            const secondary = document.createElement('small');
+            secondary.textContent = [place.municipality, place.county, place.type].filter(Boolean).join(' · ');
+            option.append(primary, secondary);
+            option.addEventListener('click', () => choosePlace(place));
+            suggestions.append(option);
+        });
+        suggestions.classList.remove('hidden');
+        input.setAttribute('aria-expanded', 'true');
+        document.getElementById('customPlaceSearchStatus').textContent = `${places.length} sugerencias de Kartverket. Elige una para fijar sus coordenadas.`;
+    };
+
+    input.addEventListener('input', () => {
+        selectedPlace = null;
+        applyButton.disabled = true;
+        const query = input.value.trim();
+        if (placeSearchTimer) clearTimeout(placeSearchTimer);
+        if (placeSearchController) placeSearchController.abort();
+        placeSearchResults = [];
+        suggestions.replaceChildren();
+        closeSuggestions();
+        const status = document.getElementById('customPlaceSearchStatus');
+        if (query.length < 2) {
+            status.textContent = 'Escribe al menos 2 letras para buscar en Noruega.';
+            return;
+        }
+        status.textContent = 'Buscando localidades…';
+        placeSearchTimer = setTimeout(async () => {
+            const controller = new AbortController();
+            placeSearchController = controller;
+            try {
+                const places = await searchNorwegianPlaces(query, { signal: controller.signal });
+                if (!controller.signal.aborted && input.value.trim() === query) renderSuggestions(places);
+            } catch (error) {
+                if (error.name === 'AbortError') return;
+                status.textContent = 'No se pudo consultar Kartverket. Comprueba la conexión e inténtalo de nuevo.';
+                console.warn('Búsqueda de localidades Kartverket:', error);
+            }
+        }, 250);
+    });
+    input.addEventListener('keydown', event => {
+        if (event.key === 'ArrowDown' && placeSearchResults.length) {
+            event.preventDefault();
+            suggestions.querySelector('[role="option"]')?.focus();
+        } else if (event.key === 'Enter' && placeSearchResults.length && !selectedPlace) {
+            event.preventDefault();
+            choosePlace(placeSearchResults[0]);
+        } else if (event.key === 'Escape') closeSuggestions();
+    });
+    input.addEventListener('focus', () => {
+        if (placeSearchResults.length && !selectedPlace) {
+            suggestions.classList.remove('hidden');
+            input.setAttribute('aria-expanded', 'true');
+        }
+    });
+    document.addEventListener('click', event => {
+        if (!event.target.closest('.custom-place-field')) closeSuggestions();
+    });
+}
+
+async function applyCustomLocation() {
+    if (!selectedPlace) {
+        showToast('Busca y selecciona una localidad de la lista para continuar.');
         return;
     }
+    const { name, lat, lon, municipality, county } = selectedPlace;
 
     const customSpot = {
         id: 'custom',
         name,
-        region: 'Coordenada GPS',
+        region: [municipality, county].filter(Boolean).join(' · ') || 'Noruega',
         lat,
         lon,
-        tip: 'Ubicación personalizada analizada en tiempo real.'
+        tip: 'Localidad seleccionada en el registro nacional de lugares de Noruega.'
     };
     commitState({ customSpot, selectedSpotId: 'custom' });
     document.getElementById('customCoordsBar').classList.add('hidden');

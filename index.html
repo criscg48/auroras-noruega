@@ -93,24 +93,20 @@
         </nav>
     </header>
 
-    <!-- Custom Coordinates Modal / Drawer (Hidden by default) -->
+    <!-- Searchable Norwegian place selector (Hidden by default) -->
     <div id="customCoordsBar" class="hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-4">
-        <div class="glass-card rounded-2xl p-4 flex flex-wrap items-end gap-3 border-cyan-500/30">
-            <div>
-                <label class="block text-xs text-slate-400 mb-1">Nombre del fiordo / punto</label>
-                <input type="text" id="customNameInput" placeholder="Ej: Ersfjordbotn / Sommarøy" class="bg-slate-900/90 border border-white/15 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-400">
+        <div class="glass-card rounded-2xl p-4 border-cyan-500/30">
+            <div class="custom-place-form">
+                <div class="custom-place-field">
+                    <label class="block text-xs text-slate-400 mb-1" for="customNameInput">Busca un pueblo o lugar de Noruega</label>
+                    <input type="search" id="customNameInput" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="customPlaceSuggestions" autocomplete="off" placeholder="Ej.: Tromsø, Alta, Reine, Sommarøy" class="bg-slate-900/90 border border-white/15 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-400">
+                    <div id="customPlaceSuggestions" class="custom-place-suggestions hidden" role="listbox" aria-label="Localidades encontradas"></div>
+                    <p id="customPlaceSearchStatus" class="custom-place-status" role="status" aria-live="polite">Empieza a escribir para ver localidades sugeridas.</p>
+                </div>
+                <button id="customPlaceApply" onclick="applyCustomLocation()" disabled class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">
+                    Analizar localidad
+                </button>
             </div>
-            <div>
-                <label class="block text-xs text-slate-400 mb-1">Latitud (°N)</label>
-                <input type="number" step="0.0001" id="customLatInput" placeholder="69.6942" class="bg-slate-900/90 border border-white/15 rounded-xl px-3 py-2 text-sm font-mono text-white w-32 focus:outline-none focus:border-emerald-400">
-            </div>
-            <div>
-                <label class="block text-xs text-slate-400 mb-1">Longitud (°E)</label>
-                <input type="number" step="0.0001" id="customLonInput" placeholder="18.6186" class="bg-slate-900/90 border border-white/15 rounded-xl px-3 py-2 text-sm font-mono text-white w-32 focus:outline-none focus:border-emerald-400">
-            </div>
-            <button onclick="applyCustomLocation()" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition cursor-pointer">
-                Analizar Punto
-            </button>
         </div>
     </div>
 

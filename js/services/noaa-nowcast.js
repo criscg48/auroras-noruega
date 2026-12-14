@@ -1,5 +1,7 @@
-const MAG_URL = 'https://services.swpc.noaa.gov/products/solar-wind/mag-2-hour.json';
-const PLASMA_URL = 'https://services.swpc.noaa.gov/products/solar-wind/plasma-2-hour.json';
+// SWPC retiró los antiguos products/*-2-hour.json en abril de 2026.
+// Los ficheros RTSW de reemplazo contienen las series recientes de 1 minuto.
+const MAG_URL = 'https://services.swpc.noaa.gov/json/rtsw/rtsw_mag_1m.json';
+const PLASMA_URL = 'https://services.swpc.noaa.gov/json/rtsw/rtsw_wind_1m.json';
 const OVATION_URL = 'https://services.swpc.noaa.gov/json/ovation_aurora_latest.json';
 
 function parseTime(value) {
@@ -34,9 +36,9 @@ function plasmaRows(payload) {
     return rows.flatMap(row => {
         const get = key => Array.isArray(row) ? row[header.indexOf(key)] : row?.[key];
         const time = parseTime(get('time_tag'));
-        const speed = numeric(get('speed'));
+        const speed = numeric(get('proton_speed') ?? get('speed'));
         if (!time || speed == null) return [];
-        return [{ time, speed, density: numeric(get('density')) }];
+        return [{ time, speed, density: numeric(get('proton_density') ?? get('density')) }];
     }).sort((a, b) => a.time - b.time);
 }
 
@@ -100,6 +102,17 @@ export async function fetchNowcast(lat, lon, fetchImpl = fetch) {
         ovation: ovation.status === 'fulfilled' ? ovation.value : null,
         lat, lon
     });
-    const errors = [mag, plasma, ovation].map((result, index) => result.status === 'rejected' ? ['magnetómetro', 'plasma', 'OVATION'][index] : null).filter(Boolean);
+    const errors = [mag, plasma, ovation].flatMap((result, index) => {
+        const source = ['magnetómetro', 'plasma', 'OVATION'][index];
+        if (result.status === 'rejected') {
+            const message = result.reason?.message || '';
+            const reason = /^HTTP \d+/.test(message) ? message
+                : result.reason instanceof TypeError || /failed to fetch|networkerror/i.test(message) ? 'fallo de red/CORS'
+                    : message || 'error de consulta';
+            return [`${source} (${reason})`];
+        }
+        const hasRows = index === 0 ? data.magnetic : index === 1 ? data.wind : data.probability != null;
+        return hasRows ? [] : [`${source} (sin lecturas válidas)`];
+    });
     return { ...data, errors };
 }

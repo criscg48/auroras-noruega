@@ -754,6 +754,16 @@ header nav .nav-link { min-width:86px; padding:.55rem .8rem; text-align:center; 
 .nowcast-chart-heading small { color:#839187; font-size:.58rem; text-align:right; }
 #nowcastChart { display:block; width:100%; height:130px; margin-top:.35rem; }
 .nowcast-updated { margin:.7rem 0 0; color:#829187; font: .63rem var(--font-mono); }
+.custom-place-form { display:flex; flex-wrap:wrap; align-items:flex-end; gap:.75rem; }
+.custom-place-field { position:relative; flex:1 1 22rem; max-width:42rem; }
+.custom-place-field input { width:100%; }
+.custom-place-suggestions { position:absolute; z-index:60; top:calc(100% + .35rem); left:0; right:0; max-height:18rem; overflow-y:auto; padding:.3rem; border:1px solid rgba(211,224,207,.2); border-radius:.8rem; background:rgba(7,17,15,.98); box-shadow:0 12px 30px rgba(0,0,0,.42); }
+.custom-place-suggestions.hidden { display:none; }
+.custom-place-option { display:flex; width:100%; flex-direction:column; gap:.15rem; padding:.6rem .7rem; border:0; border-radius:.55rem; background:transparent; color:#e7eee4; text-align:left; cursor:pointer; }
+.custom-place-option:hover,.custom-place-option:focus-visible { outline:none; background:rgba(114,214,177,.1); }
+.custom-place-option strong { font-size:.78rem; }
+.custom-place-option small,.custom-place-status { color:#91a096; font-size:.64rem; }
+.custom-place-status { min-height:1rem; margin:.35rem 0 0; }
 @media(max-width:700px) { .nowcast-content { grid-template-columns:1fr; } }
 @media(max-width:480px) {
     .nowcast-header { align-items:flex-start; }
