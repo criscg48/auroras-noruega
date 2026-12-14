@@ -4,8 +4,8 @@ const PLACE_SEARCH_PROXY_URL = 'https://ws.geonorge.no/stedsnavn/v1/navn';
 /** Search Kartverket's Norwegian place-name register and return geographic coordinates in EPSG:4258. */
 export async function searchNorwegianPlaces(query, { signal, fetchImpl = fetch } = {}) {
     const params = new URLSearchParams({
-        sok: query.trim(),
-        fuzzy: 'true',
+        sok: `${query.trim()}*`,
+        fuzzy: 'false',
         utkoordsys: '4258',
         treffPerSide: '10',
         side: '1'

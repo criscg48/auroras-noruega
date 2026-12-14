@@ -5,7 +5,10 @@ const PLASMA_URL = 'https://services.swpc.noaa.gov/json/rtsw/rtsw_wind_1m.json';
 const OVATION_URL = 'https://services.swpc.noaa.gov/json/ovation_aurora_latest.json';
 
 function parseTime(value) {
-    const time = new Date(value);
+    if (typeof value !== 'string' || !value.trim()) return null;
+    const iso = value.trim().replace(' ', 'T');
+    const normalized = /[zZ]|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`;
+    const time = new Date(normalized);
     return Number.isFinite(time.getTime()) ? time : null;
 }
 
@@ -24,7 +27,8 @@ function tableRows(payload, fields) {
         const time = parseTime(get('time_tag'));
         const bz = numeric(get('bz_gsm'));
         const bt = numeric(get('bt'));
-        if (!time || (bz == null && bt == null)) return [];
+        const active = get('active');
+        if (!time || (bz == null && bt == null) || active === false || active === 'false') return [];
         return [{ time, bz, bt }];
     }).sort((a, b) => a.time - b.time);
 }
@@ -37,7 +41,8 @@ function plasmaRows(payload) {
         const get = key => Array.isArray(row) ? row[header.indexOf(key)] : row?.[key];
         const time = parseTime(get('time_tag'));
         const speed = numeric(get('proton_speed') ?? get('speed'));
-        if (!time || speed == null) return [];
+        const active = get('active');
+        if (!time || speed == null || active === false || active === 'false') return [];
         return [{ time, speed, density: numeric(get('proton_density') ?? get('density')) }];
     }).sort((a, b) => a.time - b.time);
 }

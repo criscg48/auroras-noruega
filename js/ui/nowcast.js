@@ -38,7 +38,13 @@ export function createNowcast({ getLocation }) {
         ctx.fillText(`${min.toFixed(0)}`, 2, pad.top + plotHeight);
         ctx.strokeStyle = 'rgba(255,255,255,.28)';
         ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(pad.left, zero); ctx.lineTo(width - pad.right, zero); ctx.stroke(); ctx.setLineDash([]);
-        if (samples.length < 2) return;
+        if (!samples.length) {
+            ctx.fillStyle = '#829187';
+            ctx.textAlign = 'center';
+            ctx.fillText('Sin lecturas recientes de Bz', pad.left + plotWidth / 2, pad.top + plotHeight / 2);
+            ctx.textAlign = 'start';
+            return;
+        }
         const start = samples[0].time.getTime(), span = Math.max(1, samples.at(-1).time.getTime() - start);
         ctx.beginPath();
         samples.forEach((item, index) => {
@@ -46,6 +52,11 @@ export function createNowcast({ getLocation }) {
             if (!index) ctx.moveTo(x, y(item.bz)); else ctx.lineTo(x, y(item.bz));
         });
         ctx.strokeStyle = '#72d6b1'; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
+        if (samples.length === 1) {
+            const x = pad.left + plotWidth / 2;
+            ctx.beginPath(); ctx.arc(x, y(samples[0].bz), 3, 0, Math.PI * 2);
+            ctx.fillStyle = '#72d6b1'; ctx.fill();
+        }
         ctx.fillStyle = '#819187';
         ctx.fillText('hace 60 min', pad.left, height - 3);
         ctx.fillText('ahora', width - 38, height - 3);
