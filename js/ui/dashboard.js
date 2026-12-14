@@ -8,6 +8,7 @@ import { fetchMetNorwaySeries, fetchOpenMeteoSeries } from '../services/weather-
 import { fetchVegvesenAdvisories } from '../services/vegvesen-service.js';
 import { fetchDarkSkyRouteTable } from '../services/route-service.js';
 import * as BorealRoadEngine from '../engine/road-engine.js';
+import { createNowcast } from './nowcast.js';
 
 // ==========================================
 // 1. CONFIGURATION & ARCTIC DESTINATIONS
@@ -49,6 +50,7 @@ const state = {
     dataRevision: 0,
     sourceStatus: { noaa: 'No disponible', met: 'Pendiente', ecmwf: 'Pendiente', vegvesen: 'Pendiente' }
 };
+let nowcastController = null;
 
 // Icons are decorative; the dashboard must still start if the CDN is blocked.
 function refreshIcons(root = document) {
@@ -74,6 +76,7 @@ const renderAuroraForecastMap = createAuroraForecastMap({ state, formatDayShort,
 export function startDashboard() {
     refreshIcons();
     renderLocationTabs();
+    nowcastController = createNowcast({ getLocation: () => state.userGps || getActiveSpot() });
     updateOsloClock();
     setInterval(updateOsloClock, 15000);
     // Paint the selected location with local fallback immediately; network refresh runs in parallel.
@@ -101,6 +104,7 @@ function useDeviceGps() {
             label.textContent = 'GPS Activo';
             document.getElementById('gpsLocateBtn').classList.add('bg-emerald-500/20', 'text-emerald-300', 'border-emerald-500/40');
             renderDashboard();
+            nowcastController?.refresh();
             showToast('Ubicación GPS detectada. Rutas de Apple Maps calculadas desde tu posición.');
         },
         (err) => {
@@ -1285,6 +1289,7 @@ function selectSpot(spotId) {
     document.getElementById('gpsLocateBtn').classList.remove('bg-emerald-500/20', 'text-emerald-300', 'border-emerald-500/40');
     renderLocationTabs();
     renderDashboard();
+    nowcastController?.refresh();
     refreshIcons();
 }
 
@@ -1317,6 +1322,7 @@ async function applyCustomLocation() {
     await fetchSpotWeatherPair(state.customSpot);
     renderLocationTabs();
     renderDashboard();
+    nowcastController?.refresh();
     refreshIcons();
     showToast(`Analizando pronóstico y rutas desde ${name}.`);
 }

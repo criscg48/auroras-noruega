@@ -456,6 +456,39 @@
             </div>
         </section>
 
+        <section id="nowcastCard" class="nowcast-card glass-card" aria-labelledby="nowcastTitle" data-level="low">
+            <div class="nowcast-header">
+                <div>
+                    <p class="nowcast-eyebrow">NOAA SWPC · L1 en tiempo real</p>
+                    <h2 id="nowcastTitle">Nowcast · próximos 15–60 min</h2>
+                    <p class="nowcast-subtitle">Viento solar y probabilidad OVATION en <strong id="nowcastLocation">Svolvær</strong></p>
+                </div>
+                <div class="nowcast-actions">
+                    <span class="nowcast-state"><i id="nowcastStateDot"></i><strong id="nowcastState">Cargando</strong></span>
+                    <button id="nowcastRefresh" type="button" aria-label="Actualizar nowcast">Actualizar</button>
+                </div>
+            </div>
+            <div class="nowcast-summary">
+                <strong id="nowcastImpact">Impacto estimado: —</strong>
+                <span id="nowcastHint">Consultando SWPC…</span>
+            </div>
+            <div class="nowcast-content">
+                <div class="nowcast-metrics" aria-label="Métricas de viento solar">
+                    <div><span>Bz</span><strong id="nowcastBz">—</strong></div>
+                    <div><span>Bt</span><strong id="nowcastBt">—</strong></div>
+                    <div><span>Velocidad</span><strong id="nowcastSpeed">—</strong></div>
+                    <div><span>Densidad</span><strong id="nowcastDensity">—</strong></div>
+                    <div><span>OVATION local</span><strong id="nowcastProbability">—</strong></div>
+                    <div><span>Tendencia Bz · 45 min</span><strong id="nowcastTrend">—</strong></div>
+                </div>
+                <div class="nowcast-chart-wrap">
+                    <div class="nowcast-chart-heading"><span>Bz · últimos 60 minutos</span><small>La línea central marca 0 nT</small></div>
+                    <canvas id="nowcastChart" role="img" aria-label="Gráfica de Bz de los últimos 60 minutos"></canvas>
+                </div>
+            </div>
+            <p id="nowcastUpdated" class="nowcast-updated" aria-live="polite">Esperando una lectura válida</p>
+        </section>
+
         <!-- SECTION 2: MULTI-SPOT ARCTIC RADAR (Tromsø vs Lofoten Micro-climates) -->
         <section class="glass-card rounded-3xl p-6">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
